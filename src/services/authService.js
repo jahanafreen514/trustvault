@@ -120,3 +120,41 @@ export async function logout(db, { sessionId, user }) {
     });
   });
 }
+
+export async function listUserSessions(db, { userId, currentSessionId }) {
+  const nowMs = Date.now();
+  const { rows } = await db.query(
+    `SELECT id, created_at, expires_at
+     FROM sessions
+     WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
+     ORDER BY created_at DESC`,
+    [userId, nowMs]
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    isCurrent: row.id === currentSessionId
+  }));
+}
+
+export async function revokeOtherSessions(db, { userId, currentSessionId, user }) {
+  const nowMs = Date.now();
+  return db.withTransaction(async (tx) => {
+    const res = await tx.query(
+      `UPDATE sessions
+       SET revoked_at = $1
+       WHERE user_id = $2 AND id <> $3 AND revoked_at IS NULL`,
+      [nowMs, userId, currentSessionId]
+    );
+    await appendAuditLogTx(tx, {
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'LOGOUT',
+      details: { scope: 'other_sessions', revokedCount: res.rowCount },
+      createdAt: nowMs
+    });
+    return { revokedCount: res.rowCount };
+  });
+}

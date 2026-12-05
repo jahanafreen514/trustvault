@@ -424,3 +424,69 @@ test('T7 & G5: Complete append-only tamper-evident audit trail preserved across 
     await ctx.close();
   }
 });
+
+test('Sessions management, share-link metadata landing, and revocation history', async () => {
+  const ctx = await startTestServer();
+  try {
+    const alice1 = await signupUser(ctx.baseUrl, 'Alice', 'alice@example.com');
+    const aliceLogin2 = await apiJson(ctx.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'alice@example.com', password: 'Password123!' }
+    });
+    assert.equal(aliceLogin2.status, 200);
+    const alice2Token = aliceLogin2.data.token;
+
+    const sessRes = await apiJson(ctx.baseUrl, '/api/auth/sessions', { token: alice2Token });
+    assert.equal(sessRes.status, 200);
+    assert.equal(sessRes.data.sessions.length, 2);
+
+    // Revoke other sessions from alice2 -> alice1 stops working, alice2 stays active
+    const revokeOthers = await apiJson(ctx.baseUrl, '/api/auth/logout-others', {
+      method: 'POST',
+      token: alice2Token
+    });
+    assert.equal(revokeOthers.status, 200);
+    assert.equal(revokeOthers.data.revokedCount, 1);
+
+    const alice1Me = await apiJson(ctx.baseUrl, '/api/auth/me', { token: alice1.token });
+    assert.equal(alice1Me.status, 401);
+    const alice2Me = await apiJson(ctx.baseUrl, '/api/auth/me', { token: alice2Token });
+    assert.equal(alice2Me.status, 200);
+
+    // Share metadata endpoint + revocation history
+    const bob = await signupUser(ctx.baseUrl, 'Bob', 'bob@example.com');
+    const charlie = await signupUser(ctx.baseUrl, 'Charlie', 'charlie@example.com');
+    const up = await uploadFile(ctx.baseUrl, alice2Token, { title: 'Board Deck' });
+    const docId = up.data.document.id;
+
+    const shareRes = await apiJson(ctx.baseUrl, `/api/documents/${docId}/share`, {
+      method: 'POST',
+      token: alice2Token,
+      body: { email: 'bob@example.com', permission: 'view' }
+    });
+    const shareToken = shareRes.data.shareToken;
+
+    const bobMeta = await apiJson(ctx.baseUrl, `/api/share/${shareToken}`, { token: bob.token });
+    assert.equal(bobMeta.status, 200);
+    assert.equal(bobMeta.data.permission, 'view');
+
+    const charlieMeta = await apiJson(ctx.baseUrl, `/api/share/${shareToken}`, { token: charlie.token });
+    assert.equal(charlieMeta.status, 403);
+
+    await apiJson(ctx.baseUrl, `/api/documents/${docId}/revoke`, {
+      method: 'POST',
+      token: alice2Token,
+      body: { userId: bob.user.id }
+    });
+
+    const bobMetaAfter = await apiJson(ctx.baseUrl, `/api/share/${shareToken}`, { token: bob.token });
+    assert.equal(bobMetaAfter.status, 403);
+
+    const ownerDetails = await apiJson(ctx.baseUrl, `/api/documents/${docId}`, { token: alice2Token });
+    assert.equal(ownerDetails.data.shares.length, 0);
+    assert.equal(ownerDetails.data.revokedShares.length, 1);
+    assert.equal(ownerDetails.data.revokedShares[0].userEmail, 'bob@example.com');
+  } finally {
+    await ctx.close();
+  }
+});

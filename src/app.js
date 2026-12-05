@@ -6,11 +6,12 @@ import multer from 'multer';
 import { requireAuth, SESSION_COOKIE_NAME } from './auth.js';
 import { AppError, badRequest } from './errors.js';
 import { getDocumentAuditLogs, listAuditLogsForUser, verifyAuditChain } from './services/auditService.js';
-import { login, logout, signup } from './services/authService.js';
+import { listUserSessions, login, logout, revokeOtherSessions, signup } from './services/authService.js';
 import {
   accessDocumentContent,
   deleteDocument,
   getDocumentDetails,
+  getShareTokenDetails,
   listMyDocuments,
   revokeDocumentShare,
   safeInlineMimeType,
@@ -75,6 +76,7 @@ export function createApp({ db, config }) {
     res.json({
       ok: true,
       dialect: db.dialect,
+      storage: db.dialect === 'postgres' ? 'postgresql_bytea' : 'sqlite_blob',
       uptimeSeconds: Math.floor(process.uptime())
     });
   }));
@@ -111,6 +113,23 @@ export function createApp({ db, config }) {
   app.get('/api/auth/me', auth, (req, res) => {
     res.json({ user: req.user });
   });
+
+  app.get('/api/auth/sessions', auth, asyncHandler(async (req, res) => {
+    const sessions = await listUserSessions(db, {
+      userId: req.user.id,
+      currentSessionId: req.sessionId
+    });
+    res.json({ sessions });
+  }));
+
+  app.post('/api/auth/logout-others', auth, asyncHandler(async (req, res) => {
+    const result = await revokeOtherSessions(db, {
+      userId: req.user.id,
+      currentSessionId: req.sessionId,
+      user: req.user
+    });
+    res.json(result);
+  }));
 
   // --- Documents ---
   app.get('/api/documents', auth, asyncHandler(async (req, res) => {
@@ -196,6 +215,14 @@ export function createApp({ db, config }) {
   }));
 
   // --- Share Token Endpoints (Still Auth-Protected & Immediately Revocable) ---
+  app.get('/api/share/:token', auth, asyncHandler(async (req, res) => {
+    const details = await getShareTokenDetails(db, {
+      shareToken: req.params.token,
+      requester: req.user
+    });
+    res.json(details);
+  }));
+
   app.get('/api/share/:token/view', auth, asyncHandler(async (req, res) => {
     const result = await accessDocumentContent(db, {
       shareToken: req.params.token,

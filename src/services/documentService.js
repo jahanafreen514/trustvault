@@ -163,18 +163,30 @@ export async function getDocumentDetails(db, { documentId, requester }) {
   const isAdmin = requester.role === 'admin';
 
   if (isOwner) {
-    const sharesRes = await db.query(
-      `SELECT s.*, u.name AS user_name, u.email AS user_email
-       FROM document_shares s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.document_id = $1 AND s.revoked_at IS NULL
-       ORDER BY s.updated_at DESC`,
-      [documentId]
-    );
+    const [activeSharesRes, revokedSharesRes] = await Promise.all([
+      db.query(
+        `SELECT s.*, u.name AS user_name, u.email AS user_email
+         FROM document_shares s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.document_id = $1 AND s.revoked_at IS NULL
+         ORDER BY s.updated_at DESC`,
+        [documentId]
+      ),
+      db.query(
+        `SELECT s.*, u.name AS user_name, u.email AS user_email
+         FROM document_shares s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.document_id = $1 AND s.revoked_at IS NOT NULL
+         ORDER BY s.revoked_at DESC
+         LIMIT 10`,
+        [documentId]
+      )
+    ]);
     return {
       document: mapDocument(doc),
       accessLevel: 'owner',
-      shares: sharesRes.rows.map(mapShare)
+      shares: activeSharesRes.rows.map(mapShare),
+      revokedShares: revokedSharesRes.rows.map(mapShare)
     };
   }
 
@@ -487,4 +499,51 @@ export async function deleteDocument(db, { documentId, actor }) {
   });
 
   return { deleted: true, id: documentId };
+}
+
+export async function getShareTokenDetails(db, { shareToken, requester }) {
+  const tokenHash = hashShareToken(shareToken);
+  const res = await db.query(
+    `SELECT d.*,
+            owner.name AS owner_name,
+            owner.email AS owner_email,
+            s.user_id AS shared_user_id,
+            s.permission,
+            s.revoked_at,
+            s.updated_at AS shared_at
+     FROM document_shares s
+     JOIN documents d ON d.id = s.document_id
+     JOIN users owner ON owner.id = d.owner_id
+     WHERE s.share_token_hash = $1`,
+    [tokenHash]
+  );
+
+  if (res.rowCount === 0 || res.rows[0].revoked_at !== null || res.rows[0].deleted_at !== null) {
+    await appendAuditLog(db, {
+      actorId: requester.id,
+      actorEmail: requester.email,
+      action: 'ACCESS_DENIED',
+      documentId: res.rows[0]?.id ?? null,
+      details: { reason: 'Invalid or revoked share link', mode: 'metadata' }
+    });
+    throw forbidden('Share link is invalid or has been revoked');
+  }
+
+  const row = res.rows[0];
+  if (row.shared_user_id !== requester.id) {
+    await appendAuditLog(db, {
+      actorId: requester.id,
+      actorEmail: requester.email,
+      action: 'ACCESS_DENIED',
+      documentId: row.id,
+      details: { reason: 'User attempted to inspect another user’s share token', mode: 'metadata' }
+    });
+    throw forbidden('This share link was not issued to your account');
+  }
+
+  return {
+    document: mapDocument(row),
+    permission: row.permission,
+    sharedAt: Number(row.shared_at)
+  };
 }
