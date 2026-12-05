@@ -1,0 +1,271 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import multer from 'multer';
+import { requireAuth, SESSION_COOKIE_NAME } from './auth.js';
+import { AppError, badRequest } from './errors.js';
+import { getDocumentAuditLogs, listAuditLogsForUser, verifyAuditChain } from './services/auditService.js';
+import { login, logout, signup } from './services/authService.js';
+import {
+  accessDocumentContent,
+  deleteDocument,
+  getDocumentDetails,
+  listMyDocuments,
+  revokeDocumentShare,
+  safeInlineMimeType,
+  shareDocument,
+  uploadDocument
+} from './services/documentService.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+
+function setSessionCookie(req, res, token, expiresAt) {
+  const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(isHttps),
+    expires: new Date(expiresAt),
+    path: '/'
+  });
+}
+
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function sendFileResponse(res, { document, buffer, mode }) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (mode === 'download') {
+    res.setHeader('Content-Type', document.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${document.originalFilename}"`);
+    return res.send(buffer);
+  }
+
+  // Inline view: neutralize active HTML/SVG/XML scripts and enforce sandbox CSP.
+  const safeType = safeInlineMimeType(document.mimeType);
+  res.setHeader('Content-Type', safeType);
+  res.setHeader('Content-Disposition', `inline; filename="${document.originalFilename}"`);
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+  return res.send(buffer);
+}
+
+export function createApp({ db, config }) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '256kb' }));
+  app.use(cookieParser());
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: config.maxUploadBytes }
+  });
+
+  const auth = requireAuth(db);
+
+  app.get('/api/health', asyncHandler(async (_req, res) => {
+    await db.query('SELECT 1 AS ok');
+    res.json({
+      ok: true,
+      dialect: db.dialect,
+      uptimeSeconds: Math.floor(process.uptime())
+    });
+  }));
+
+  // --- Accounts & Server-Side Sessions ---
+  app.post('/api/auth/signup', asyncHandler(async (req, res) => {
+    const { user, token, expiresAt } = await signup(db, {
+      name: req.body?.name,
+      email: req.body?.email,
+      password: req.body?.password,
+      sessionTtlSeconds: config.sessionTtlSeconds,
+      adminEmails: config.adminEmails
+    });
+    setSessionCookie(req, res, token, expiresAt);
+    res.status(201).json({ user, token });
+  }));
+
+  app.post('/api/auth/login', asyncHandler(async (req, res) => {
+    const { user, token, expiresAt } = await login(db, {
+      email: req.body?.email,
+      password: req.body?.password,
+      sessionTtlSeconds: config.sessionTtlSeconds
+    });
+    setSessionCookie(req, res, token, expiresAt);
+    res.json({ user, token });
+  }));
+
+  app.post('/api/auth/logout', auth, asyncHandler(async (req, res) => {
+    await logout(db, { sessionId: req.sessionId, user: req.user });
+    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.json({ ok: true });
+  }));
+
+  app.get('/api/auth/me', auth, (req, res) => {
+    res.json({ user: req.user });
+  });
+
+  // --- Documents ---
+  app.get('/api/documents', auth, asyncHandler(async (req, res) => {
+    const result = await listMyDocuments(db, req.user);
+    res.json(result);
+  }));
+
+  app.post('/api/documents', auth, upload.single('file'), asyncHandler(async (req, res) => {
+    const doc = await uploadDocument(db, {
+      owner: req.user,
+      title: req.body?.title,
+      file: req.file,
+      maxUploadBytes: config.maxUploadBytes
+    });
+    res.status(201).json({ document: doc });
+  }));
+
+  app.get('/api/documents/:id', auth, asyncHandler(async (req, res) => {
+    const details = await getDocumentDetails(db, {
+      documentId: req.params.id,
+      requester: req.user
+    });
+    res.json(details);
+  }));
+
+  app.get('/api/documents/:id/view', auth, asyncHandler(async (req, res) => {
+    const result = await accessDocumentContent(db, {
+      documentId: req.params.id,
+      requester: req.user,
+      mode: 'view'
+    });
+    return sendFileResponse(res, { ...result, mode: 'view' });
+  }));
+
+  app.get('/api/documents/:id/download', auth, asyncHandler(async (req, res) => {
+    const result = await accessDocumentContent(db, {
+      documentId: req.params.id,
+      requester: req.user,
+      mode: 'download'
+    });
+    return sendFileResponse(res, { ...result, mode: 'download' });
+  }));
+
+  app.delete('/api/documents/:id', auth, asyncHandler(async (req, res) => {
+    const result = await deleteDocument(db, {
+      documentId: req.params.id,
+      actor: req.user
+    });
+    res.json(result);
+  }));
+
+  // --- Sharing & Immediate Revocation ---
+  app.post('/api/documents/:id/share', auth, asyncHandler(async (req, res) => {
+    const result = await shareDocument(db, {
+      documentId: req.params.id,
+      actor: req.user,
+      targetEmail: req.body?.email,
+      permission: req.body?.permission
+    });
+    res.status(201).json(result);
+  }));
+
+  app.post('/api/documents/:id/revoke', auth, asyncHandler(async (req, res) => {
+    const targetUserId = req.body?.userId;
+    if (!targetUserId) {
+      throw badRequest('userId is required');
+    }
+    const result = await revokeDocumentShare(db, {
+      documentId: req.params.id,
+      targetUserId,
+      actor: req.user
+    });
+    res.json(result);
+  }));
+
+  app.delete('/api/documents/:id/shares/:userId', auth, asyncHandler(async (req, res) => {
+    const result = await revokeDocumentShare(db, {
+      documentId: req.params.id,
+      targetUserId: req.params.userId,
+      actor: req.user
+    });
+    res.json(result);
+  }));
+
+  // --- Share Token Endpoints (Still Auth-Protected & Immediately Revocable) ---
+  app.get('/api/share/:token/view', auth, asyncHandler(async (req, res) => {
+    const result = await accessDocumentContent(db, {
+      shareToken: req.params.token,
+      requester: req.user,
+      mode: 'view'
+    });
+    return sendFileResponse(res, { ...result, mode: 'view' });
+  }));
+
+  app.get('/api/share/:token/download', auth, asyncHandler(async (req, res) => {
+    const result = await accessDocumentContent(db, {
+      shareToken: req.params.token,
+      requester: req.user,
+      mode: 'download'
+    });
+    return sendFileResponse(res, { ...result, mode: 'download' });
+  }));
+
+  // --- Tamper-Evident Append-Only Audit Trail ---
+  app.get('/api/documents/:id/audit', auth, asyncHandler(async (req, res) => {
+    const result = await getDocumentAuditLogs(db, {
+      documentId: req.params.id,
+      requester: req.user
+    });
+    res.json(result);
+  }));
+
+  app.get('/api/audit-logs', auth, asyncHandler(async (req, res) => {
+    const result = await listAuditLogsForUser(db, req.user);
+    res.json(result);
+  }));
+
+  app.get('/api/audit-logs/verify', auth, asyncHandler(async (_req, res) => {
+    const verification = await verifyAuditChain(db);
+    res.json({ verification });
+  }));
+
+  // Static UI assets ONLY (never stores or serves uploaded user documents)
+  app.use(express.static(PUBLIC_DIR));
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API route not found' } });
+  });
+
+  app.get('/{*splat}', (_req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
+
+  app.use((err, _req, res, _next) => {
+    if (err instanceof AppError) {
+      return res.status(err.status).json({
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.details ? { details: err.details } : {})
+        }
+      });
+    }
+    if (err instanceof multer.MulterError) {
+      const msg = err.code === 'LIMIT_FILE_SIZE'
+        ? `File exceeds maximum upload limit (${Math.round(config.maxUploadBytes / (1024 * 1024))} MB)`
+        : err.message;
+      return res.status(400).json({ error: { code: 'UPLOAD_ERROR', message: msg } });
+    }
+    if (err?.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Malformed JSON body' } });
+    }
+    console.error('[trustvault] Unhandled error:', err);
+    return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
+  });
+
+  return app;
+}
