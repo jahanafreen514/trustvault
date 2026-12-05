@@ -5,19 +5,23 @@ const state = {
   sharedWithMe: [],
   auditEntries: [],
   auditVerification: null,
+  dashboard: null,
   sessions: [],
-  currentView: 'owned',
+  currentView: 'dashboard',
   ownedFilter: 'all',
   ownedSort: 'newest',
   searchQuery: '',
   auditActionFilter: 'ALL',
   auditSearch: '',
-  pendingShareToken: null,
   activePreviewUrl: null
 };
 
 const els = {
-  authView: document.getElementById('auth-view'),
+  publicPortal: document.getElementById('public-portal'),
+  publicDbBadge: document.getElementById('public-db-badge'),
+  vault3dStage: document.getElementById('vault-3d-stage'),
+  vault3dCard: document.getElementById('vault-3d-card'),
+  authModal: document.getElementById('auth-modal'),
   appShell: document.getElementById('app-shell'),
   sidebar: document.getElementById('sidebar'),
   shareLoginBanner: document.getElementById('share-login-banner'),
@@ -140,6 +144,22 @@ async function api(path, options = {}) {
   return data;
 }
 
+function openAuthModal(tab = 'login') {
+  els.authError.classList.add('hidden');
+  if (tab === 'signup') {
+    els.tabSignup.classList.add('active');
+    els.tabLogin.classList.remove('active');
+    els.signupForm.classList.remove('hidden');
+    els.loginForm.classList.add('hidden');
+  } else {
+    els.tabLogin.classList.add('active');
+    els.tabSignup.classList.remove('active');
+    els.loginForm.classList.remove('hidden');
+    els.signupForm.classList.add('hidden');
+  }
+  els.authModal.classList.remove('hidden');
+}
+
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.add('hidden');
@@ -159,9 +179,11 @@ function switchView(viewName) {
   document.querySelectorAll('.view-section').forEach((sec) => {
     sec.classList.toggle('hidden', sec.id !== `view-${viewName}`);
   });
+  if (viewName === 'dashboard') loadDashboard();
   if (viewName === 'owned' || viewName === 'shared') loadDocuments();
   if (viewName === 'audit') loadAuditLogs();
   if (viewName === 'security') loadSecurityPanel();
+  if (viewName === 'contact') prefillWorkspaceContact();
 }
 
 function detectShareRoute() {
@@ -169,10 +191,19 @@ function detectShareRoute() {
   return match ? match[1] : null;
 }
 
+function prefillWorkspaceContact() {
+  const form = document.getElementById('workspace-contact-form');
+  if (form && state.user) {
+    if (!form.name.value) form.name.value = state.user.name;
+    if (!form.email.value) form.email.value = state.user.email;
+  }
+}
+
 function setAuthenticated(user) {
   state.user = user;
   if (user) {
-    els.authView.classList.add('hidden');
+    els.publicPortal.classList.add('hidden');
+    els.authModal.classList.add('hidden');
     els.appShell.classList.remove('hidden');
     els.userNameLabel.textContent = user.name;
     els.userEmailLabel.textContent = user.email;
@@ -183,17 +214,91 @@ function setAuthenticated(user) {
     if (shareToken) {
       openShareLanding(shareToken);
     } else {
+      switchView('dashboard');
       loadDocuments();
-      loadAuditSummary();
     }
   } else {
-    els.authView.classList.remove('hidden');
     els.appShell.classList.add('hidden');
-    els.shareLoginBanner.classList.toggle('hidden', !detectShareRoute());
+    els.publicPortal.classList.remove('hidden');
+    const shareToken = detectShareRoute();
+    els.shareLoginBanner.classList.toggle('hidden', !shareToken);
+    if (shareToken) {
+      openAuthModal('login');
+    }
     state.owned = [];
     state.sharedWithMe = [];
     state.auditEntries = [];
+    state.dashboard = null;
   }
+}
+
+function renderDashboard() {
+  const d = state.dashboard;
+  if (!d) return;
+  const s = d.stats;
+
+  document.getElementById('dash-owned-count').textContent = String(s.ownedCount);
+  document.getElementById('dash-owned-size').textContent = `${formatBytes(s.totalOwnedBytes)} stored privately`;
+  document.getElementById('dash-active-shares').textContent = String(s.activeOutboundShares);
+  document.getElementById('dash-shared-docs').textContent = `${s.sharedOwnedCount} shared · ${s.privateCount} private`;
+  document.getElementById('dash-shared-me').textContent = String(s.sharedWithMeCount);
+  document.getElementById('dash-shared-split').textContent = `${s.viewOnlySharedCount} view · ${s.downloadSharedCount} download`;
+
+  const chainOk = d.auditVerification?.valid;
+  const chainEl = document.getElementById('dash-chain-status');
+  chainEl.textContent = chainOk ? 'Verified' : 'Tamper Alert';
+  chainEl.className = `kpi-value ${chainOk ? 'kpi-ok' : ''}`;
+  document.getElementById('dash-chain-count').textContent =
+    `${d.auditVerification?.totalEntries ?? 0} events · ${s.activeSessionsCount} active session(s)`;
+
+  const totalItems = Math.max(1, s.ownedCount + s.sharedWithMeCount);
+  const permBars = [
+    { label: 'Private Owned Files', count: s.privateCount, cls: '' },
+    { label: 'Shared Owned Files', count: s.sharedOwnedCount, cls: '' },
+    { label: 'Received (View Only)', count: s.viewOnlySharedCount, cls: 'warn' },
+    { label: 'Received (Download)', count: s.downloadSharedCount, cls: '' }
+  ];
+  document.getElementById('dash-permission-bars').innerHTML = permBars
+    .map((b) => {
+      const pct = Math.round((b.count / totalItems) * 100);
+      return `
+        <div class="chart-bar-row">
+          <div class="chart-bar-head">
+            <span>${escapeHtml(b.label)}</span>
+            <strong>${b.count} (${pct}%)</strong>
+          </div>
+          <div class="chart-track">
+            <div class="chart-fill ${b.cls}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const actionKeys = ['UPLOAD', 'SHARE', 'VIEW', 'DOWNLOAD', 'REVOKE', 'ACCESS_DENIED', 'DELETE'];
+  const maxAction = Math.max(1, ...actionKeys.map((k) => d.actionCounts[k] || 0));
+  document.getElementById('dash-action-bars').innerHTML = actionKeys
+    .map((k) => {
+      const count = d.actionCounts[k] || 0;
+      const pct = Math.round((count / maxAction) * 100);
+      const cls = k === 'ACCESS_DENIED' || k === 'REVOKE' || k === 'DELETE' ? 'danger' : '';
+      return `
+        <div class="chart-bar-row">
+          <div class="chart-bar-head">
+            <span>${k}</span>
+            <strong>${count}</strong>
+          </div>
+          <div class="chart-track">
+            <div class="chart-fill ${cls}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  document.getElementById('dash-recent-activity').innerHTML = d.recentActivity.length
+    ? renderAuditEntries(d.recentActivity)
+    : `<div class="empty-state">No audit events yet. Upload a document to begin.</div>`;
 }
 
 function updateKpis() {
@@ -358,6 +463,19 @@ function renderFilteredAudit() {
   els.auditList.innerHTML = renderAuditEntries(filtered);
 }
 
+async function loadDashboard() {
+  try {
+    const data = await api('/api/dashboard');
+    state.dashboard = data;
+    state.auditVerification = data.auditVerification;
+    renderDashboard();
+    updateKpis();
+  } catch (err) {
+    if (err.status === 401) return setAuthenticated(null);
+    showToast(err.message, 'error');
+  }
+}
+
 async function loadDocuments() {
   try {
     const data = await api('/api/documents');
@@ -367,16 +485,6 @@ async function loadDocuments() {
   } catch (err) {
     if (err.status === 401) return setAuthenticated(null);
     showToast(err.message, 'error');
-  }
-}
-
-async function loadAuditSummary() {
-  try {
-    const data = await api('/api/audit-logs/verify');
-    state.auditVerification = data.verification;
-    updateKpis();
-  } catch {
-    // Ignore non-critical summary error
   }
 }
 
@@ -435,8 +543,8 @@ async function loadSecurityPanel() {
         <span>All uploaded files are stored privately inside the <code>document_blobs</code> table (BYTEA/BLOB), never in a static public folder.</span>
       </div>
       <div class="arch-row">
-        <strong>Schema Tables (001_initial_schema)</strong>
-        <span><code>users</code>, <code>sessions</code>, <code>documents</code>, <code>document_blobs</code>, <code>document_shares</code>, <code>audit_logs</code> (with append-only DB triggers).</span>
+        <strong>Schema Tables (001 &amp; 002 migrations)</strong>
+        <span><code>users</code>, <code>sessions</code>, <code>documents</code>, <code>document_blobs</code>, <code>document_shares</code>, <code>audit_logs</code>, <code>contact_messages</code>.</span>
       </div>
       <div class="arch-row">
         <strong>Server-Side Enforcement</strong>
@@ -621,22 +729,56 @@ async function openDocumentAudit(docId, title) {
   }
 }
 
-// Auth listeners
-els.tabLogin.addEventListener('click', () => {
-  els.tabLogin.classList.add('active');
-  els.tabSignup.classList.remove('active');
-  els.loginForm.classList.remove('hidden');
-  els.signupForm.classList.add('hidden');
-  els.authError.classList.add('hidden');
+// 3D Interactive Vault Tilt
+if (els.vault3dStage && els.vault3dCard) {
+  els.vault3dStage.addEventListener('mousemove', (e) => {
+    const rect = els.vault3dStage.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    const rotateY = (x * 24).toFixed(2);
+    const rotateX = (-y * 20).toFixed(2);
+    els.vault3dCard.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
+  });
+  els.vault3dStage.addEventListener('mouseleave', () => {
+    els.vault3dCard.style.transform = 'rotateX(7deg) rotateY(-11deg)';
+  });
+}
+
+// Public portal buttons & contact form
+document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
+document.getElementById('open-signup-btn').addEventListener('click', () => openAuthModal('signup'));
+document.getElementById('hero-start-btn').addEventListener('click', () => openAuthModal('signup'));
+document.getElementById('close-auth-modal-btn').addEventListener('click', () => closeModal('auth-modal'));
+
+async function handleContactSubmit(form, resultBanner) {
+  resultBanner.classList.add('hidden');
+  try {
+    const data = await api('/api/contact', {
+      method: 'POST',
+      body: JSON.stringify(Object.fromEntries(new FormData(form).entries()))
+    });
+    form.reset();
+    resultBanner.textContent = `Message saved! Reference Ticket ID: ${data.ticketId}`;
+    resultBanner.classList.remove('hidden');
+    showToast('Message submitted and stored in database.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+document.getElementById('public-contact-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleContactSubmit(e.target, document.getElementById('public-contact-result'));
 });
 
-els.tabSignup.addEventListener('click', () => {
-  els.tabSignup.classList.add('active');
-  els.tabLogin.classList.remove('active');
-  els.signupForm.classList.remove('hidden');
-  els.loginForm.classList.add('hidden');
-  els.authError.classList.add('hidden');
+document.getElementById('workspace-contact-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleContactSubmit(e.target, document.getElementById('workspace-contact-result'));
 });
+
+// Auth tabs & forms
+els.tabLogin.addEventListener('click', () => openAuthModal('login'));
+els.tabSignup.addEventListener('click', () => openAuthModal('signup'));
 
 els.loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -676,7 +818,7 @@ document.getElementById('logout-btn').addEventListener('click', async () => {
   showToast('Server session revoked and signed out.');
 });
 
-// Workspace navigation & responsive sidebar
+// Workspace navigation & quick jumps
 document.getElementById('open-sidebar-btn').addEventListener('click', () => els.sidebar.classList.add('open'));
 document.getElementById('close-sidebar-btn').addEventListener('click', () => els.sidebar.classList.remove('open'));
 document.querySelector('.side-nav').addEventListener('click', (e) => {
@@ -686,7 +828,7 @@ document.querySelector('.side-nav').addEventListener('click', (e) => {
 
 document.getElementById('back-to-vault-btn').addEventListener('click', () => {
   window.history.pushState({}, '', '/');
-  switchView('owned');
+  switchView('dashboard');
 });
 
 document.getElementById('quick-upload-btn').addEventListener('click', () => {
@@ -694,10 +836,21 @@ document.getElementById('quick-upload-btn').addEventListener('click', () => {
   els.fileInput.click();
 });
 
+document.getElementById('dash-upload-btn').addEventListener('click', () => {
+  switchView('owned');
+  els.fileInput.click();
+});
+
+document.getElementById('refresh-dashboard-btn').addEventListener('click', loadDashboard);
+
 // Search, filters, sort
 els.globalSearch.addEventListener('input', (e) => {
   state.searchQuery = e.target.value;
-  renderDocuments();
+  if (state.currentView !== 'owned' && state.currentView !== 'shared') {
+    switchView('owned');
+  } else {
+    renderDocuments();
+  }
 });
 
 document.getElementById('owned-filter-pills').addEventListener('click', (e) => {
@@ -719,7 +872,7 @@ document.getElementById('refresh-docs-btn').addEventListener('click', loadDocume
 document.getElementById('refresh-shared-btn').addEventListener('click', loadDocuments);
 document.getElementById('refresh-audit-btn').addEventListener('click', loadAuditLogs);
 
-// Drag and drop file input UX
+// Drag & drop upload
 els.fileInput.addEventListener('change', () => {
   const f = els.fileInput.files?.[0];
   els.selectedFileLabel.textContent = f
@@ -758,7 +911,7 @@ els.uploadForm.addEventListener('submit', async (e) => {
     e.target.reset();
     els.selectedFileLabel.textContent = 'Private by default · Max 10 MB · Stored securely in database';
     showToast('Document uploaded privately to database.', 'success');
-    await Promise.all([loadDocuments(), loadAuditSummary()]);
+    await Promise.all([loadDocuments(), loadDashboard()]);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -782,7 +935,7 @@ els.shareForm.addEventListener('submit', async (e) => {
     els.latestShareLink.textContent = `${window.location.origin}/share/${data.shareToken}`;
     els.latestShareLinkBox.classList.remove('hidden');
     showToast(`Granted ${permission} access to ${email}.`, 'success');
-    await Promise.all([refreshShareModalList(documentId), loadDocuments(), loadAuditSummary()]);
+    await Promise.all([refreshShareModalList(documentId), loadDocuments(), loadDashboard()]);
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -806,7 +959,7 @@ els.shareModalList.addEventListener('change', async (e) => {
     els.latestShareLink.textContent = `${window.location.origin}/share/${data.shareToken}`;
     els.latestShareLinkBox.classList.remove('hidden');
     showToast(`Updated ${email} to ${permission}.`, 'success');
-    await Promise.all([refreshShareModalList(documentId), loadAuditSummary()]);
+    await Promise.all([refreshShareModalList(documentId), loadDashboard()]);
   } catch (err) {
     showToast(err.message, 'error');
     refreshShareModalList(documentId);
@@ -864,8 +1017,14 @@ document.getElementById('logout-others-btn').addEventListener('click', async () 
   }
 });
 
-// Delegated document actions
+// Delegated clicks
 document.body.addEventListener('click', async (e) => {
+  const jumpBtn = e.target.closest('[data-jump-view]');
+  if (jumpBtn) {
+    switchView(jumpBtn.dataset.jumpView);
+    return;
+  }
+
   const closeBtn = e.target.closest('[data-close-modal]');
   if (closeBtn) {
     closeModal(closeBtn.dataset.closeModal);
@@ -895,7 +1054,7 @@ document.body.addEventListener('click', async (e) => {
         body: JSON.stringify({ userId: btn.dataset.userId })
       });
       showToast('Access revoked immediately.', 'success');
-      await Promise.all([refreshShareModalList(btn.dataset.docId), loadDocuments(), loadAuditSummary()]);
+      await Promise.all([refreshShareModalList(btn.dataset.docId), loadDocuments(), loadDashboard()]);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -903,7 +1062,7 @@ document.body.addEventListener('click', async (e) => {
     try {
       await api(`/api/documents/${encodeURIComponent(btn.dataset.docId)}`, { method: 'DELETE' });
       showToast('Document deleted (audit trail preserved).', 'success');
-      await Promise.all([loadDocuments(), loadAuditSummary()]);
+      await Promise.all([loadDocuments(), loadDashboard()]);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -914,10 +1073,13 @@ async function init() {
   try {
     const health = await api('/api/health');
     state.health = health;
-    els.dbBadge.textContent = health.dialect === 'postgres' ? 'PostgreSQL' : 'SQLite';
+    const label = health.dialect === 'postgres' ? 'PostgreSQL' : 'SQLite';
+    els.dbBadge.textContent = label;
+    els.publicDbBadge.textContent = label;
     els.storageBadge.textContent = health.dialect === 'postgres' ? 'PG BYTEA' : 'SQLite BLOB';
   } catch {
     els.dbBadge.textContent = 'DB';
+    els.publicDbBadge.textContent = 'DB';
   }
 
   try {

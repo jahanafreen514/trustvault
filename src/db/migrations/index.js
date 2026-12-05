@@ -1,6 +1,7 @@
 import * as m001 from './001_initial_schema.js';
+import * as m002 from './002_contact_messages.js';
 
-const MIGRATIONS = [m001];
+const MIGRATIONS = [m001, m002];
 
 export async function runMigrations(db) {
   await db.exec(`

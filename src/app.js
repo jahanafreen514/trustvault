@@ -1,9 +1,10 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import multer from 'multer';
-import { requireAuth, SESSION_COOKIE_NAME } from './auth.js';
+import { extractSessionToken, hashSessionToken, requireAuth, SESSION_COOKIE_NAME } from './auth.js';
 import { AppError, badRequest } from './errors.js';
 import { getDocumentAuditLogs, listAuditLogsForUser, verifyAuditChain } from './services/auditService.js';
 import { listUserSessions, login, logout, revokeOtherSessions, signup } from './services/authService.js';
@@ -239,6 +240,80 @@ export function createApp({ db, config }) {
       mode: 'download'
     });
     return sendFileResponse(res, { ...result, mode: 'download' });
+  }));
+
+  // --- Dashboard & Contact ---
+  app.get('/api/dashboard', auth, asyncHandler(async (req, res) => {
+    const [docsData, auditData, sessions] = await Promise.all([
+      listMyDocuments(db, req.user),
+      listAuditLogsForUser(db, req.user),
+      listUserSessions(db, { userId: req.user.id, currentSessionId: req.sessionId })
+    ]);
+
+    const ownedCount = docsData.owned.length;
+    const sharedOwnedCount = docsData.owned.filter((d) => (d.activeShareCount || 0) > 0).length;
+    const privateCount = ownedCount - sharedOwnedCount;
+    const totalOwnedBytes = docsData.owned.reduce((sum, d) => sum + Number(d.sizeBytes || 0), 0);
+    const activeOutboundShares = docsData.owned.reduce((sum, d) => sum + Number(d.activeShareCount || 0), 0);
+
+    const sharedWithMeCount = docsData.sharedWithMe.length;
+    const viewOnlySharedCount = docsData.sharedWithMe.filter((d) => d.permission === 'view').length;
+    const downloadSharedCount = docsData.sharedWithMe.filter((d) => d.permission === 'download').length;
+
+    const actionCounts = {};
+    for (const entry of auditData.entries) {
+      actionCounts[entry.action] = (actionCounts[entry.action] || 0) + 1;
+    }
+
+    res.json({
+      stats: {
+        ownedCount,
+        privateCount,
+        sharedOwnedCount,
+        totalOwnedBytes,
+        activeOutboundShares,
+        sharedWithMeCount,
+        viewOnlySharedCount,
+        downloadSharedCount,
+        activeSessionsCount: sessions.length
+      },
+      actionCounts,
+      recentActivity: auditData.entries.slice(0, 8),
+      auditVerification: auditData.verification
+    });
+  }));
+
+  app.post('/api/contact', asyncHandler(async (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+
+    if (!name || name.length > 100) throw badRequest('Name is required (1-100 characters)');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest('A valid email is required');
+    if (!subject || subject.length > 160) throw badRequest('Subject is required (1-160 characters)');
+    if (!message || message.length > 2000) throw badRequest('Message is required (1-2000 characters)');
+
+    // Optionally associate authenticated user if a valid session exists.
+    let userId = null;
+    const token = extractSessionToken(req);
+    if (token) {
+      const sessRes = await db.query(
+        `SELECT user_id FROM sessions WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $2`,
+        [hashSessionToken(token), Date.now()]
+      );
+      if (sessRes.rowCount > 0) userId = sessRes.rows[0].user_id;
+    }
+
+    const ticketId = crypto.randomUUID();
+    const createdAt = Date.now();
+    await db.query(
+      `INSERT INTO contact_messages (id, name, email, subject, message, user_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [ticketId, name, email, subject, message, userId, createdAt]
+    );
+
+    res.status(201).json({ ok: true, ticketId, createdAt });
   }));
 
   // --- Tamper-Evident Append-Only Audit Trail ---

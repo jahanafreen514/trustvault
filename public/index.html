@@ -3,101 +3,264 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TrustVault — Enterprise Confidential Document Vault</title>
+  <title>TrustVault — 3D Zero-Trust Document Vault</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- Auth View -->
-  <div id="auth-view" class="auth-page">
-    <div class="auth-split">
-      <section class="auth-hero">
-        <div class="brand">
-          <span class="brand-mark">TV</span>
-          <div>
-            <div class="brand-name">TrustVault</div>
-            <div class="brand-sub">Zero-Trust Document Sharing</div>
+  <!-- Public Portal (3D Home, About, Contact) -->
+  <div id="public-portal" class="public-portal">
+    <header class="public-nav">
+      <a href="#home" class="brand brand-link">
+        <span class="brand-mark">TV</span>
+        <div>
+          <div class="brand-name">TrustVault</div>
+          <div class="brand-sub">Zero-Trust Document Sharing</div>
+        </div>
+      </a>
+
+      <nav class="public-links" aria-label="Public navigation">
+        <a href="#home" class="pub-link active">Home</a>
+        <a href="#about" class="pub-link">About</a>
+        <a href="#contact" class="pub-link">Contact</a>
+      </nav>
+
+      <div class="row-gap">
+        <span id="public-db-badge" class="db-badge">DB</span>
+        <button id="open-login-btn" class="btn btn-ghost btn-sm" type="button">Sign In</button>
+        <button id="open-signup-btn" class="btn btn-primary btn-sm" type="button">Get Started</button>
+      </div>
+    </header>
+
+    <!-- 3D Home Hero -->
+    <section id="home" class="hero-section">
+      <div class="hero-ambient">
+        <span class="orb orb-1"></span>
+        <span class="orb orb-2"></span>
+      </div>
+
+      <div class="hero-grid">
+        <div class="hero-copy-col">
+          <div class="eyebrow-pill">G1–G5 Server-Enforced Document Security</div>
+          <h1 class="hero-title">
+            Confidential file sharing with <span class="grad-text">instant revocation</span> &amp; provable audits.
+          </h1>
+          <p class="hero-sub">
+            Every uploaded document is private by default inside database binary storage, protected by server-side RBAC/ACL checks, and logged in a SHA-256 hash-chained append-only ledger.
+          </p>
+
+          <div class="hero-cta-row">
+            <button id="hero-start-btn" class="btn btn-primary btn-lg" type="button">Launch Your Vault</button>
+            <a href="#about" class="btn btn-ghost btn-lg">Explore Architecture</a>
+          </div>
+
+          <div class="hero-metrics">
+            <div class="hero-metric">
+              <strong>403</strong>
+              <span>Default Deny</span>
+            </div>
+            <div class="hero-metric">
+              <strong>0ms</strong>
+              <span>Revoke Delay</span>
+            </div>
+            <div class="hero-metric">
+              <strong>SHA-256</strong>
+              <span>Audit Chain</span>
+            </div>
           </div>
         </div>
 
-        <h1>Share confidential files without losing control.</h1>
-        <p class="hero-copy">
-          Every document is private by default, stored in private database binary storage, protected by server-side ACLs, and tracked in a cryptographic append-only audit trail.
-        </p>
+        <!-- Interactive 3D Vault Stack -->
+        <div class="hero-3d-col">
+          <div id="vault-3d-stage" class="vault-3d-stage">
+            <div id="vault-3d-card" class="vault-3d-card">
+              <div class="vault-layer layer-back"></div>
+              <div class="vault-layer layer-mid">
+                <div class="v3d-header">
+                  <span class="v3d-dot red"></span>
+                  <span class="v3d-dot amber"></span>
+                  <span class="v3d-dot green"></span>
+                  <span class="v3d-label">trustvault-db · BYTEA</span>
+                </div>
+                <div class="v3d-doc-row">
+                  <span>📄 Q4_Board_Strategy.pdf</span>
+                  <span class="badge badge-private">PRIVATE</span>
+                </div>
+                <div class="v3d-doc-row">
+                  <span>📊 Merger_Model_v3.xlsx</span>
+                  <span class="badge badge-view">VIEW ONLY</span>
+                </div>
+                <div class="v3d-doc-row">
+                  <span>🔐 Keys_Rotation.txt</span>
+                  <span class="badge badge-denied">REVOKED</span>
+                </div>
+              </div>
 
-        <div class="feature-list">
-          <div class="feature-item">
-            <span class="feature-icon">🔒</span>
-            <div>
-              <strong>Private by Default</strong>
-              <span>No public upload folders; unauthorized requests always return 403.</span>
-            </div>
-          </div>
-          <div class="feature-item">
-            <span class="feature-icon">⚡</span>
-            <div>
-              <strong>Instant Revocation</strong>
-              <span>Revoking access invalidates document IDs and share links immediately.</span>
-            </div>
-          </div>
-          <div class="feature-item">
-            <span class="feature-icon">🛡️</span>
-            <div>
-              <strong>View vs. Download Enforcement</strong>
-              <span>View-only recipients can preview safely without downloading files.</span>
-            </div>
-          </div>
-          <div class="feature-item">
-            <span class="feature-icon">⛓️</span>
-            <div>
-              <strong>Tamper-Evident Audit Chain</strong>
-              <span>SHA-256 hash-chained log protected by database triggers.</span>
+              <div class="vault-layer layer-front">
+                <div class="shield-badge">🛡️ Server ACL Verified</div>
+                <div class="chain-preview">
+                  <code>prev: 9a4f…c12b → hash: e7d3…881a</code>
+                  <span class="badge badge-download">CHAIN VALID ✓</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </section>
+      </div>
 
-      <section class="auth-card">
-        <div id="share-login-banner" class="info-banner hidden">
-          Sign in or create an account as the invited recipient to open this shared link.
+      <!-- 3D Guarantee Cards -->
+      <div class="guarantees-3d-grid">
+        <article class="card-3d">
+          <div class="card-3d-num">G1</div>
+          <h3>No Unauthorized Access</h3>
+          <p>Files never touch public folders. Every read streams from DB blobs only after server authorization.</p>
+        </article>
+        <article class="card-3d">
+          <div class="card-3d-num">G2</div>
+          <h3>Immediate Revocation</h3>
+          <p>Revoking clears share tokens and blocks direct IDs, download URLs, and cached views straight away.</p>
+        </article>
+        <article class="card-3d">
+          <div class="card-3d-num">G3</div>
+          <h3>View vs. Download</h3>
+          <p>View-only recipients preview inside sandboxed headers while download endpoints return 403.</p>
+        </article>
+        <article class="card-3d">
+          <div class="card-3d-num">G4</div>
+          <h3>Owners-Only Control</h3>
+          <p>Only the document owner (or admin) can share, change permissions, delete, or read its audit trail.</p>
+        </article>
+        <article class="card-3d">
+          <div class="card-3d-num">G5</div>
+          <h3>Tamper-Evident Trail</h3>
+          <p>Database triggers block updates/deletes and SHA-256 hash chaining detects any row alteration.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- About Section -->
+    <section id="about" class="public-section">
+      <div class="section-head-center">
+        <div class="eyebrow-pill">About TrustVault</div>
+        <h2>Engineered from the database up for provable document security</h2>
+        <p class="muted">Built on Node.js 22, Express 5, and PostgreSQL (with SQLite WAL support for local testing).</p>
+      </div>
+
+      <div class="about-grid">
+        <div class="about-card">
+          <h3>🗄️ Where Data &amp; Files Live</h3>
+          <p>Uploaded documents are stored as binary blobs in the <code>document_blobs</code> table (<code>BYTEA</code> in PostgreSQL / <code>BLOB</code> in SQLite) rather than ephemeral disk folders, ensuring persistence on cloud hosts and zero static-URL leaks.</p>
+        </div>
+        <div class="about-card">
+          <h3>🔑 Server-Side Sessions</h3>
+          <p>Passwords use per-user salted <code>scrypt</code> hashes. Sessions issue opaque 256-bit tokens stored as SHA-256 hashes in <code>sessions</code>, checked on every request and invalidated instantly on logout.</p>
+        </div>
+        <div class="about-card">
+          <h3>⛓️ Append-Only Hash Chain</h3>
+          <p>Every upload, share, revoke, view, download, delete, and denied access writes one row to <code>audit_logs</code> linked via <code>prev_hash</code> and guarded by <code>BEFORE UPDATE / DELETE</code> database triggers.</p>
+        </div>
+        <div class="about-card">
+          <h3>🧱 7 Clean Migration Tables</h3>
+          <p>All schema tables (<code>users</code>, <code>sessions</code>, <code>documents</code>, <code>document_blobs</code>, <code>document_shares</code>, <code>audit_logs</code>, <code>contact_messages</code>) are created automatically by numbered migrations.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact Section -->
+    <section id="contact" class="public-section">
+      <div class="contact-layout">
+        <div class="contact-info">
+          <div class="eyebrow-pill">Contact &amp; Security Desk</div>
+          <h2>Need help or want to report a security issue?</h2>
+          <p class="muted">Messages submitted here are persisted directly to the <code>contact_messages</code> database table with a tracking ticket ID.</p>
+
+          <div class="contact-cards">
+            <div class="arch-row">
+              <strong>Security Response</strong>
+              <span>Report suspected access bypasses or audit anomalies with full details.</span>
+            </div>
+            <div class="arch-row">
+              <strong>Architecture &amp; Deployment</strong>
+              <span>Built for zero-config SQLite locally and managed PostgreSQL on Render / Docker.</span>
+            </div>
+          </div>
         </div>
 
-        <div class="auth-tabs">
-          <button id="tab-login" class="auth-tab active" type="button">Sign In</button>
-          <button id="tab-signup" class="auth-tab" type="button">Create Account</button>
-        </div>
-
-        <form id="login-form" class="form-stack">
+        <form id="public-contact-form" class="card contact-form">
+          <h3>Send a Message</h3>
           <label class="field">
-            <span>Work Email</span>
-            <input type="email" name="email" required placeholder="alice@company.com" autocomplete="email" />
+            <span>Your Name *</span>
+            <input type="text" name="name" required maxlength="100" placeholder="Afreen Jahan" />
           </label>
           <label class="field">
-            <span>Password</span>
-            <input type="password" name="password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+            <span>Email Address *</span>
+            <input type="email" name="email" required placeholder="you@company.com" />
           </label>
-          <button type="submit" class="btn btn-primary btn-full">Sign In to Vault</button>
+          <label class="field">
+            <span>Subject *</span>
+            <input type="text" name="subject" required maxlength="160" placeholder="Security review / Vault inquiry" />
+          </label>
+          <label class="field">
+            <span>Message *</span>
+            <textarea name="message" rows="4" required maxlength="2000" placeholder="How can we help?"></textarea>
+          </label>
+          <button type="submit" class="btn btn-primary btn-full">Submit Message</button>
+          <div id="public-contact-result" class="success-banner hidden"></div>
         </form>
+      </div>
+    </section>
+  </div>
 
-        <form id="signup-form" class="form-stack hidden">
-          <label class="field">
-            <span>Full Name</span>
-            <input type="text" name="name" required maxlength="80" placeholder="Alice Morgan" autocomplete="name" />
-          </label>
-          <label class="field">
-            <span>Work Email</span>
-            <input type="email" name="email" required placeholder="alice@company.com" autocomplete="email" />
-          </label>
-          <label class="field">
-            <span>Password (minimum 6 characters)</span>
-            <input type="password" name="password" required minlength="6" maxlength="128" placeholder="••••••••" autocomplete="new-password" />
-          </label>
-          <button type="submit" class="btn btn-primary btn-full">Create Vault Account</button>
-        </form>
+  <!-- Auth Modal (for Public Portal & /share/:token login) -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="auth-card modal-auth">
+      <div class="modal-header">
+        <div>
+          <h3>Access TrustVault</h3>
+          <p class="muted">Server-side sessions &amp; encrypted password verification</p>
+        </div>
+        <button id="close-auth-modal-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
 
-        <div id="auth-error" class="inline-error hidden"></div>
-      </section>
+      <div id="share-login-banner" class="info-banner hidden">
+        Sign in or create an account as the invited recipient to open this shared link.
+      </div>
+
+      <div class="auth-tabs">
+        <button id="tab-login" class="auth-tab active" type="button">Sign In</button>
+        <button id="tab-signup" class="auth-tab" type="button">Create Account</button>
+      </div>
+
+      <form id="login-form" class="form-stack">
+        <label class="field">
+          <span>Work Email</span>
+          <input type="email" name="email" required placeholder="alice@company.com" autocomplete="email" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" name="password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Sign In to Vault</button>
+      </form>
+
+      <form id="signup-form" class="form-stack hidden">
+        <label class="field">
+          <span>Full Name</span>
+          <input type="text" name="name" required maxlength="80" placeholder="Alice Morgan" autocomplete="name" />
+        </label>
+        <label class="field">
+          <span>Work Email</span>
+          <input type="email" name="email" required placeholder="alice@company.com" autocomplete="email" />
+        </label>
+        <label class="field">
+          <span>Password (minimum 6 characters)</span>
+          <input type="password" name="password" required minlength="6" maxlength="128" placeholder="••••••••" autocomplete="new-password" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Create Vault Account</button>
+      </form>
+
+      <div id="auth-error" class="inline-error hidden"></div>
     </div>
   </div>
 
@@ -121,7 +284,10 @@
       </div>
 
       <nav class="side-nav" aria-label="Vault navigation">
-        <button class="nav-btn active" data-view="owned">
+        <button class="nav-btn active" data-view="dashboard">
+          <span>📊 Dashboard</span>
+        </button>
+        <button class="nav-btn" data-view="owned">
           <span>📁 My Documents</span>
           <span id="owned-count-badge" class="nav-pill">0</span>
         </button>
@@ -134,6 +300,12 @@
         </button>
         <button class="nav-btn" data-view="security">
           <span>🛡️ Sessions &amp; Security</span>
+        </button>
+        <button class="nav-btn" data-view="about">
+          <span>ℹ️ About</span>
+        </button>
+        <button class="nav-btn" data-view="contact">
+          <span>✉️ Contact</span>
         </button>
       </nav>
 
@@ -172,13 +344,82 @@
               <h2>Shared Document Link</h2>
               <p class="muted">Server-verified recipient access for this share link.</p>
             </div>
-            <button id="back-to-vault-btn" class="btn btn-ghost btn-sm">← Back to Vault</button>
+            <button id="back-to-vault-btn" class="btn btn-ghost btn-sm">← Back to Dashboard</button>
           </div>
           <div id="share-landing-card" class="card"></div>
         </section>
 
+        <!-- Analytics Dashboard View -->
+        <section id="view-dashboard" class="view-section">
+          <div class="section-header">
+            <div>
+              <h2>Security &amp; Vault Dashboard</h2>
+              <p class="muted">Live overview of your private vault, sharing exposure, active sessions, and hash-chained audit events.</p>
+            </div>
+            <button id="refresh-dashboard-btn" class="btn btn-ghost btn-sm">Refresh Dashboard</button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Owned Documents</div>
+              <div id="dash-owned-count" class="kpi-value">0</div>
+              <div id="dash-owned-size" class="kpi-sub">0 B stored privately</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Active Shares</div>
+              <div id="dash-active-shares" class="kpi-value">0</div>
+              <div id="dash-shared-docs" class="kpi-sub">0 shared files</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Shared With Me</div>
+              <div id="dash-shared-me" class="kpi-value">0</div>
+              <div id="dash-shared-split" class="kpi-sub">0 view · 0 download</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Audit Integrity</div>
+              <div id="dash-chain-status" class="kpi-value kpi-ok">Verified</div>
+              <div id="dash-chain-count" class="kpi-sub">0 events · 1 active session</div>
+            </div>
+          </div>
+
+          <div class="dashboard-charts-grid">
+            <div class="card">
+              <h3>Vault &amp; Permission Breakdown</h3>
+              <p class="muted mb-12">Distribution of private vs. shared access across your workspace.</p>
+              <div id="dash-permission-bars" class="chart-bars"></div>
+            </div>
+
+            <div class="card">
+              <h3>Audit Activity by Event Type</h3>
+              <p class="muted mb-12">Live counts from the tamper-evident <code>audit_logs</code> ledger.</p>
+              <div id="dash-action-bars" class="chart-bars"></div>
+            </div>
+          </div>
+
+          <div class="dashboard-bottom-grid">
+            <div class="card">
+              <div class="section-header">
+                <h3>Recent Security Events</h3>
+                <button class="btn btn-ghost btn-sm" data-jump-view="audit">Full Trail →</button>
+              </div>
+              <div id="dash-recent-activity" class="stack-list"></div>
+            </div>
+
+            <div class="card">
+              <h3>Quick Vault Actions</h3>
+              <p class="muted mb-12">Jump directly to common workflows.</p>
+              <div class="quick-actions-col">
+                <button class="btn btn-primary btn-full" id="dash-upload-btn" type="button">⬆️ Upload Private Document</button>
+                <button class="btn btn-ghost btn-full" data-jump-view="owned" type="button">📁 Manage Shares &amp; Revoke Access</button>
+                <button class="btn btn-ghost btn-full" data-jump-view="shared" type="button">🤝 Open Shared With Me</button>
+                <button class="btn btn-ghost btn-full" data-jump-view="security" type="button">🛡️ Inspect Active Sessions</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- My Documents View -->
-        <section id="view-owned" class="view-section">
+        <section id="view-owned" class="view-section hidden">
           <div class="kpi-grid">
             <div class="kpi-card">
               <div class="kpi-label">Owned Documents</div>
@@ -310,6 +551,64 @@
               <div id="arch-details" class="arch-list"></div>
             </div>
           </div>
+        </section>
+
+        <!-- About View (inside Workspace) -->
+        <section id="view-about" class="view-section hidden">
+          <div class="section-header">
+            <div>
+              <h2>About TrustVault</h2>
+              <p class="muted">System design, guarantees (G1–G5), and persistence details.</p>
+            </div>
+          </div>
+          <div class="about-grid">
+            <div class="about-card">
+              <h3>🗄️ Persistent Binary Storage</h3>
+              <p>Files are stored in PostgreSQL <code>document_blobs</code> (<code>BYTEA</code>) or SQLite <code>BLOB</code>, never on public disk paths.</p>
+            </div>
+            <div class="about-card">
+              <h3>🔒 Server-Side Access Control</h3>
+              <p>Every endpoint verifies the active server session and checks ownership or non-revoked <code>document_shares</code> permissions.</p>
+            </div>
+            <div class="about-card">
+              <h3>⚡ Immediate Revocation</h3>
+              <p>Revoking sets <code>revoked_at</code> and wipes <code>share_token_hash</code> inside a transaction, killing all links immediately.</p>
+            </div>
+            <div class="about-card">
+              <h3>⛓️ Tamper-Evident Audit Trail</h3>
+              <p>All actions write SHA-256 chained rows protected by <code>BEFORE UPDATE / DELETE</code> database triggers.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Contact View (inside Workspace) -->
+        <section id="view-contact" class="view-section hidden">
+          <div class="section-header">
+            <div>
+              <h2>Contact &amp; Security Support</h2>
+              <p class="muted">Submit feedback or report a security concern directly to the database-backed inbox.</p>
+            </div>
+          </div>
+          <form id="workspace-contact-form" class="card contact-form max-w-600">
+            <label class="field">
+              <span>Your Name *</span>
+              <input type="text" name="name" required maxlength="100" />
+            </label>
+            <label class="field">
+              <span>Email Address *</span>
+              <input type="email" name="email" required />
+            </label>
+            <label class="field">
+              <span>Subject *</span>
+              <input type="text" name="subject" required maxlength="160" placeholder="Question / Security Feedback" />
+            </label>
+            <label class="field">
+              <span>Message *</span>
+              <textarea name="message" rows="4" required maxlength="2000" placeholder="Describe your inquiry..."></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Send Message</button>
+            <div id="workspace-contact-result" class="success-banner hidden"></div>
+          </form>
         </section>
       </main>
     </div>

@@ -490,3 +490,49 @@ test('Sessions management, share-link metadata landing, and revocation history',
     await ctx.close();
   }
 });
+
+test('Dashboard analytics endpoint and persistent contact_messages form', async () => {
+  const ctx = await startTestServer();
+  try {
+    const alice = await signupUser(ctx.baseUrl, 'Alice', 'alice@example.com');
+    const bob = await signupUser(ctx.baseUrl, 'Bob', 'bob@example.com');
+
+    await uploadFile(ctx.baseUrl, alice.token, { title: 'Private Doc', content: 'abc' });
+    const sharedUp = await uploadFile(ctx.baseUrl, alice.token, { title: 'Shared Doc', content: '123456' });
+    await apiJson(ctx.baseUrl, `/api/documents/${sharedUp.data.document.id}/share`, {
+      method: 'POST',
+      token: alice.token,
+      body: { email: 'bob@example.com', permission: 'view' }
+    });
+
+    const dash = await apiJson(ctx.baseUrl, '/api/dashboard', { token: alice.token });
+    assert.equal(dash.status, 200);
+    assert.equal(dash.data.stats.ownedCount, 2);
+    assert.equal(dash.data.stats.privateCount, 1);
+    assert.equal(dash.data.stats.sharedOwnedCount, 1);
+    assert.equal(dash.data.stats.activeOutboundShares, 1);
+    assert.equal(dash.data.auditVerification.valid, true);
+    assert.equal(dash.data.actionCounts.UPLOAD, 2);
+    assert.equal(dash.data.actionCounts.SHARE, 1);
+
+    // Public contact submission persists to contact_messages table
+    const badContact = await apiJson(ctx.baseUrl, '/api/contact', {
+      method: 'POST',
+      body: { name: 'Visitor', email: 'not-an-email', subject: 'Hi', message: 'Test' }
+    });
+    assert.equal(badContact.status, 400);
+
+    const contactRes = await apiJson(ctx.baseUrl, '/api/contact', {
+      method: 'POST',
+      body: { name: 'Visitor', email: 'visitor@example.com', subject: 'Security Question', message: 'Looks great!' }
+    });
+    assert.equal(contactRes.status, 201);
+    assert.ok(contactRes.data.ticketId);
+
+    const dbRow = await ctx.db.query(`SELECT * FROM contact_messages WHERE id = $1`, [contactRes.data.ticketId]);
+    assert.equal(dbRow.rowCount, 1);
+    assert.equal(dbRow.rows[0].email, 'visitor@example.com');
+  } finally {
+    await ctx.close();
+  }
+});
