@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { unauthorized } from '../errors.js';
+import { unauthorized } from './errors.js';
 
 export const SESSION_COOKIE_NAME = 'trustvault_session';
 
