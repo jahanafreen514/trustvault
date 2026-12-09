@@ -56,14 +56,19 @@ docker compose up --build
 | `POST` | `/api/auth/login` | Log in & create server-side session |
 | `POST` | `/api/auth/logout` | Revoke current server-side session |
 | `GET` | `/api/auth/me` | Current authenticated user |
+| `GET` | `/api/auth/sessions` | List active server-side sessions for current user |
+| `POST` | `/api/auth/logout-others` | Revoke all other active sessions |
+| `GET` | `/api/dashboard` | Live vault stats, action counts, and recent audit activity |
+| `POST` | `/api/contact` | Submit contact/security inquiry (`contact_messages` table) |
 | `GET` | `/api/documents` | List owned and shared-with-me documents |
 | `POST` | `/api/documents` | Upload private document (`multipart/form-data` field `file`) |
-| `GET` | `/api/documents/:id` | Get authorized document metadata (+ active shares for owner) |
+| `GET` | `/api/documents/:id` | Get authorized document metadata (+ active & revoked shares for owner) |
 | `GET` | `/api/documents/:id/view` | View document inline (requires `view`, `download`, or owner) |
 | `GET` | `/api/documents/:id/download` | Download document (requires `download` or owner) |
 | `DELETE` | `/api/documents/:id` | Delete document (owner/admin only; preserves audit trail) |
 | `POST` | `/api/documents/:id/share` | Share document (`{ email, permission: "view" | "download" }`) |
 | `POST` | `/api/documents/:id/revoke` | Immediately revoke user access (`{ userId }`) |
+| `GET` | `/api/share/:token` | Get recipient-bound share metadata |
 | `GET` | `/api/share/:token/view` | View via recipient-bound share token |
 | `GET` | `/api/share/:token/download` | Download via recipient-bound share token |
 | `GET` | `/api/documents/:id/audit` | Read document audit trail (owner/admin only) |
