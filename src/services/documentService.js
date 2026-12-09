@@ -478,14 +478,17 @@ export async function deleteDocument(db, { documentId, actor }) {
   }
 
   const nowMs = Date.now();
+  let revokedUserIds = [];
   await db.withTransaction(async (tx) => {
     await tx.query(`UPDATE documents SET deleted_at = $1 WHERE id = $2`, [nowMs, documentId]);
-    await tx.query(
+    const revokedRes = await tx.query(
       `UPDATE document_shares
        SET revoked_at = $1, revoked_by = $2, share_token_hash = NULL, updated_at = $1
-       WHERE document_id = $3 AND revoked_at IS NULL`,
+       WHERE document_id = $3 AND revoked_at IS NULL
+       RETURNING user_id`,
       [nowMs, actor.id, documentId]
     );
+    revokedUserIds = revokedRes.rows.map((r) => r.user_id);
     await tx.query(`DELETE FROM document_blobs WHERE document_id = $1`, [documentId]);
 
     await appendAuditLogTx(tx, {
@@ -498,7 +501,7 @@ export async function deleteDocument(db, { documentId, actor }) {
     });
   });
 
-  return { deleted: true, id: documentId };
+  return { deleted: true, id: documentId, revokedUserIds };
 }
 
 export async function getShareTokenDetails(db, { shareToken, requester }) {

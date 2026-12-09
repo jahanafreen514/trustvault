@@ -6,6 +6,7 @@ import express from 'express';
 import multer from 'multer';
 import { extractSessionToken, hashSessionToken, requireAuth, SESSION_COOKIE_NAME } from './auth.js';
 import { AppError, badRequest } from './errors.js';
+import { createRealtimeHub } from './realtime.js';
 import { getDocumentAuditLogs, listAuditLogsForUser, verifyAuditChain } from './services/auditService.js';
 import { listUserSessions, login, logout, revokeOtherSessions, signup } from './services/authService.js';
 import {
@@ -59,8 +60,9 @@ function sendFileResponse(res, { document, buffer, mode }) {
   return res.send(buffer);
 }
 
-export function createApp({ db, config }) {
+export function createApp({ db, config, realtime = createRealtimeHub() }) {
   const app = express();
+  app.locals.realtime = realtime;
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '256kb' }));
   app.use(cookieParser());
@@ -107,12 +109,18 @@ export function createApp({ db, config }) {
 
   app.post('/api/auth/logout', auth, asyncHandler(async (req, res) => {
     await logout(db, { sessionId: req.sessionId, user: req.user });
+    realtime.disconnectSession(req.user.id, req.sessionId);
     res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
     res.json({ ok: true });
   }));
 
   app.get('/api/auth/me', auth, (req, res) => {
     res.json({ user: req.user });
+  });
+
+  app.get('/api/stream', auth, (req, res) => {
+    const unsubscribe = realtime.subscribe(req.user.id, req.sessionId, res);
+    req.on('close', unsubscribe);
   });
 
   app.get('/api/auth/sessions', auth, asyncHandler(async (req, res) => {
@@ -129,6 +137,7 @@ export function createApp({ db, config }) {
       currentSessionId: req.sessionId,
       user: req.user
     });
+    realtime.disconnectOtherSessions(req.user.id, req.sessionId);
     res.json(result);
   }));
 
@@ -145,6 +154,7 @@ export function createApp({ db, config }) {
       file: req.file,
       maxUploadBytes: config.maxUploadBytes
     });
+    realtime.emitToUser(req.user.id, 'vault_update', { type: 'UPLOAD', documentId: doc.id, title: doc.title });
     res.status(201).json({ document: doc });
   }));
 
@@ -162,6 +172,12 @@ export function createApp({ db, config }) {
       requester: req.user,
       mode: 'view'
     });
+    realtime.emitToUser(result.document.ownerId, 'audit_event', {
+      type: 'VIEW',
+      documentId: result.document.id,
+      title: result.document.title,
+      actorEmail: req.user.email
+    });
     return sendFileResponse(res, { ...result, mode: 'view' });
   }));
 
@@ -171,6 +187,12 @@ export function createApp({ db, config }) {
       requester: req.user,
       mode: 'download'
     });
+    realtime.emitToUser(result.document.ownerId, 'audit_event', {
+      type: 'DOWNLOAD',
+      documentId: result.document.id,
+      title: result.document.title,
+      actorEmail: req.user.email
+    });
     return sendFileResponse(res, { ...result, mode: 'download' });
   }));
 
@@ -179,7 +201,14 @@ export function createApp({ db, config }) {
       documentId: req.params.id,
       actor: req.user
     });
-    res.json(result);
+    realtime.emitToUser(req.user.id, 'vault_update', { type: 'DELETE', documentId: req.params.id });
+    for (const targetUserId of result.revokedUserIds || []) {
+      realtime.emitToUser(targetUserId, 'share_revoked', {
+        documentId: req.params.id,
+        fromEmail: req.user.email
+      });
+    }
+    res.json({ deleted: result.deleted, id: result.id });
   }));
 
   // --- Sharing & Immediate Revocation ---
@@ -189,6 +218,16 @@ export function createApp({ db, config }) {
       actor: req.user,
       targetEmail: req.body?.email,
       permission: req.body?.permission
+    });
+    realtime.emitToUser(req.user.id, 'vault_update', {
+      type: 'SHARE',
+      documentId: req.params.id,
+      targetUserId: result.share.userId
+    });
+    realtime.emitToUser(result.share.userId, 'share_granted', {
+      documentId: req.params.id,
+      permission: result.share.permission,
+      fromEmail: req.user.email
     });
     res.status(201).json(result);
   }));
@@ -203,6 +242,11 @@ export function createApp({ db, config }) {
       targetUserId,
       actor: req.user
     });
+    realtime.emitToUser(req.user.id, 'vault_update', { type: 'REVOKE', documentId: req.params.id, targetUserId });
+    realtime.emitToUser(targetUserId, 'share_revoked', {
+      documentId: req.params.id,
+      fromEmail: req.user.email
+    });
     res.json(result);
   }));
 
@@ -211,6 +255,15 @@ export function createApp({ db, config }) {
       documentId: req.params.id,
       targetUserId: req.params.userId,
       actor: req.user
+    });
+    realtime.emitToUser(req.user.id, 'vault_update', {
+      type: 'REVOKE',
+      documentId: req.params.id,
+      targetUserId: req.params.userId
+    });
+    realtime.emitToUser(req.params.userId, 'share_revoked', {
+      documentId: req.params.id,
+      fromEmail: req.user.email
     });
     res.json(result);
   }));
@@ -230,6 +283,12 @@ export function createApp({ db, config }) {
       requester: req.user,
       mode: 'view'
     });
+    realtime.emitToUser(result.document.ownerId, 'audit_event', {
+      type: 'VIEW',
+      documentId: result.document.id,
+      title: result.document.title,
+      actorEmail: req.user.email
+    });
     return sendFileResponse(res, { ...result, mode: 'view' });
   }));
 
@@ -238,6 +297,12 @@ export function createApp({ db, config }) {
       shareToken: req.params.token,
       requester: req.user,
       mode: 'download'
+    });
+    realtime.emitToUser(result.document.ownerId, 'audit_event', {
+      type: 'DOWNLOAD',
+      documentId: result.document.id,
+      title: result.document.title,
+      actorEmail: req.user.email
     });
     return sendFileResponse(res, { ...result, mode: 'download' });
   }));

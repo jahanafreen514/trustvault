@@ -331,7 +331,11 @@
             <input id="global-search" type="search" placeholder="Search documents by title, filename, or ID..." />
           </div>
         </div>
-        <div class="topbar-right">
+        <div class="topbar-right row-gap">
+          <span id="live-status-pill" class="live-pill" title="Real-time server stream">
+            <span class="live-dot"></span>
+            <span id="live-status-text">Connecting…</span>
+          </span>
           <button id="quick-upload-btn" class="btn btn-primary btn-sm">+ Upload Document</button>
         </div>
       </header>

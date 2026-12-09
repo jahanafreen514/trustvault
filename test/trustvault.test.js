@@ -25,6 +25,7 @@ async function startTestServer({ adminEmails = ['admin@trustvault.local'] } = {}
     db,
     baseUrl,
     async close() {
+      app.locals.realtime?.closeAll();
       await new Promise((resolve) => server.close(resolve));
       await db.close();
     }
@@ -532,6 +533,80 @@ test('Dashboard analytics endpoint and persistent contact_messages form', async 
     const dbRow = await ctx.db.query(`SELECT * FROM contact_messages WHERE id = $1`, [contactRes.data.ticketId]);
     assert.equal(dbRow.rowCount, 1);
     assert.equal(dbRow.rows[0].email, 'visitor@example.com');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Real-time SSE stream pushes share_granted and share_revoked only to targeted recipient', async () => {
+  const ctx = await startTestServer();
+  try {
+    // Unauthenticated SSE stream refused
+    const unauthStream = await fetch(`${ctx.baseUrl}/api/stream`);
+    assert.equal(unauthStream.status, 401);
+
+    const alice = await signupUser(ctx.baseUrl, 'Alice', 'alice@example.com');
+    const bob = await signupUser(ctx.baseUrl, 'Bob', 'bob@example.com');
+    const charlie = await signupUser(ctx.baseUrl, 'Charlie', 'charlie@example.com');
+
+    const controllerBob = new AbortController();
+    const controllerCharlie = new AbortController();
+
+    const bobStreamRes = await fetch(`${ctx.baseUrl}/api/stream`, {
+      headers: { Authorization: `Bearer ${bob.token}` },
+      signal: controllerBob.signal
+    });
+    assert.equal(bobStreamRes.status, 200);
+
+    const charlieStreamRes = await fetch(`${ctx.baseUrl}/api/stream`, {
+      headers: { Authorization: `Bearer ${charlie.token}` },
+      signal: controllerCharlie.signal
+    });
+    assert.equal(charlieStreamRes.status, 200);
+
+    const bobReader = bobStreamRes.body.getReader();
+    const charlieReader = charlieStreamRes.body.getReader();
+    const decoder = new TextDecoder();
+
+    let bobText = '';
+    const readBobUntil = async (needle) => {
+      const deadline = Date.now() + 2500;
+      while (!bobText.includes(needle) && Date.now() < deadline) {
+        const { value, done } = await bobReader.read();
+        if (done) break;
+        bobText += decoder.decode(value, { stream: true });
+      }
+      return bobText;
+    };
+
+    await readBobUntil('event: connected');
+
+    const up = await uploadFile(ctx.baseUrl, alice.token, { title: 'Live Brief' });
+    const docId = up.data.document.id;
+
+    await apiJson(ctx.baseUrl, `/api/documents/${docId}/share`, {
+      method: 'POST',
+      token: alice.token,
+      body: { email: 'bob@example.com', permission: 'view' }
+    });
+    await readBobUntil('event: share_granted');
+    assert.match(bobText, /event: share_granted/);
+
+    await apiJson(ctx.baseUrl, `/api/documents/${docId}/revoke`, {
+      method: 'POST',
+      token: alice.token,
+      body: { userId: bob.user.id }
+    });
+    await readBobUntil('event: share_revoked');
+    assert.match(bobText, /event: share_revoked/);
+
+    // Charlie only received the initial connected frame, never Bob's private share events
+    const charlieInitial = decoder.decode((await charlieReader.read()).value || new Uint8Array());
+    assert.match(charlieInitial, /event: connected/);
+    assert.doesNotMatch(charlieInitial, /share_granted/);
+
+    controllerBob.abort();
+    controllerCharlie.abort();
   } finally {
     await ctx.close();
   }

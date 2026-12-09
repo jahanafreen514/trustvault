@@ -13,7 +13,9 @@ const state = {
   searchQuery: '',
   auditActionFilter: 'ALL',
   auditSearch: '',
-  activePreviewUrl: null
+  activePreviewUrl: null,
+  activePreviewDocId: null,
+  eventSource: null
 };
 
 const els = {
@@ -94,6 +96,17 @@ function formatDate(ts) {
   return new Date(ts).toLocaleString();
 }
 
+function formatRelative(ts) {
+  const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+  if (diffSec < 10) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
 function fileTypeChip(mimeType, filename) {
   const lower = String(filename || '').toLowerCase();
   if (mimeType?.startsWith('image/')) return 'IMG';
@@ -166,8 +179,77 @@ function closeModal(id) {
   if (id === 'preview-modal' && state.activePreviewUrl) {
     URL.revokeObjectURL(state.activePreviewUrl);
     state.activePreviewUrl = null;
+    state.activePreviewDocId = null;
     els.previewBody.innerHTML = '';
   }
+}
+
+function setLiveStatus(connected) {
+  const pill = document.getElementById('live-status-pill');
+  const text = document.getElementById('live-status-text');
+  if (!pill || !text) return;
+  pill.classList.toggle('reconnecting', !connected);
+  text.textContent = connected ? 'Live' : 'Reconnecting…';
+}
+
+function disconnectRealtime() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  setLiveStatus(false);
+}
+
+function refreshActiveViews() {
+  loadDocuments();
+  loadDashboard();
+  if (state.currentView === 'audit') loadAuditLogs();
+  if (state.currentView === 'security') loadSecurityPanel();
+}
+
+function connectRealtime() {
+  disconnectRealtime();
+  if (typeof EventSource === 'undefined') return;
+
+  const es = new EventSource('/api/stream', { withCredentials: true });
+  state.eventSource = es;
+
+  es.addEventListener('connected', () => {
+    setLiveStatus(true);
+  });
+
+  es.addEventListener('vault_update', () => {
+    refreshActiveViews();
+  });
+
+  es.addEventListener('share_granted', (ev) => {
+    const payload = JSON.parse(ev.data || '{}');
+    showToast(`Real-time: ${payload.fromEmail || 'An owner'} shared a document (${payload.permission || 'view'}) with you.`, 'success');
+    refreshActiveViews();
+  });
+
+  es.addEventListener('share_revoked', (ev) => {
+    const payload = JSON.parse(ev.data || '{}');
+    showToast(`Real-time: Access revoked by ${payload.fromEmail || 'the owner'}.`, 'error');
+    if (state.activePreviewDocId && payload.documentId === state.activePreviewDocId) {
+      closeModal('preview-modal');
+    }
+    const shareToken = detectShareRoute();
+    if (shareToken) {
+      openShareLanding(shareToken);
+    }
+    refreshActiveViews();
+  });
+
+  es.addEventListener('audit_event', (ev) => {
+    const payload = JSON.parse(ev.data || '{}');
+    showToast(`Live audit: ${payload.actorEmail || 'A user'} performed ${payload.type || 'ACTION'} on "${payload.title || 'document'}".`);
+    refreshActiveViews();
+  });
+
+  es.onerror = () => {
+    setLiveStatus(false);
+  };
 }
 
 function switchView(viewName) {
@@ -211,6 +293,7 @@ function setAuthenticated(user) {
     els.userRoleBadge.textContent = user.role;
 
     const shareToken = detectShareRoute();
+    connectRealtime();
     if (shareToken) {
       openShareLanding(shareToken);
     } else {
@@ -218,6 +301,7 @@ function setAuthenticated(user) {
       loadDocuments();
     }
   } else {
+    disconnectRealtime();
     els.appShell.classList.add('hidden');
     els.publicPortal.classList.remove('hidden');
     const shareToken = detectShareRoute();
@@ -436,7 +520,7 @@ function renderAuditEntries(entries) {
               ${e.documentTitle ? `<span class="muted">on "${escapeHtml(e.documentTitle)}"</span>` : ''}
             </div>
             <div class="mono-detail">
-              #${e.seq} · ${escapeHtml(formatDate(e.createdAt))}
+              #${e.seq} · <span data-ts="${e.createdAt}" title="${escapeHtml(formatDate(e.createdAt))}">${escapeHtml(formatRelative(e.createdAt))}</span>
               ${e.targetEmail ? ` · Target: ${escapeHtml(e.targetEmail)}` : ''}
               ${e.permission ? ` · Permission: ${escapeHtml(e.permission)}` : ''}
             </div>
@@ -645,7 +729,7 @@ async function refreshShareModalList(documentId) {
   }
 }
 
-async function previewFromEndpoint(url, title, mimeType) {
+async function previewFromEndpoint(url, title, mimeType, docId = null) {
   try {
     const res = await fetch(url, { credentials: 'same-origin' });
     if (!res.ok) {
@@ -659,6 +743,7 @@ async function previewFromEndpoint(url, title, mimeType) {
       URL.revokeObjectURL(state.activePreviewUrl);
     }
     state.activePreviewUrl = URL.createObjectURL(blob);
+    state.activePreviewDocId = docId;
 
     els.previewModalTitle.textContent = title;
     els.previewModalSub.textContent = `Cache-Control: no-store · Content-Type: ${contentType}`;
@@ -1036,7 +1121,7 @@ document.body.addEventListener('click', async (e) => {
   const action = btn.dataset.action;
 
   if (action === 'view-doc') {
-    previewFromEndpoint(`/api/documents/${encodeURIComponent(btn.dataset.docId)}/view`, btn.dataset.title, btn.dataset.mime);
+    previewFromEndpoint(`/api/documents/${encodeURIComponent(btn.dataset.docId)}/view`, btn.dataset.title, btn.dataset.mime, btn.dataset.docId);
   } else if (action === 'download-doc') {
     downloadFromEndpoint(`/api/documents/${encodeURIComponent(btn.dataset.docId)}/download`, btn.dataset.filename);
   } else if (action === 'view-share-token') {
@@ -1091,3 +1176,10 @@ async function init() {
 }
 
 init();
+
+setInterval(() => {
+  if (!state.user) return;
+  document.querySelectorAll('[data-ts]').forEach((el) => {
+    el.textContent = formatRelative(el.dataset.ts);
+  });
+}, 15000);

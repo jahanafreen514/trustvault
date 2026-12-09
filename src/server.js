@@ -17,6 +17,7 @@ async function main() {
   });
 
   const shutdown = async () => {
+    app.locals.realtime?.closeAll();
     server.close(async () => {
       await db.close();
       process.exit(0);
