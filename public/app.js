@@ -1,6 +1,5 @@
 const state = {
   user: null,
-  health: null,
   owned: [],
   sharedWithMe: [],
   auditEntries: [],
@@ -18,9 +17,21 @@ const state = {
   eventSource: null
 };
 
+const ACTION_LABELS = {
+  UPLOAD: 'Uploaded',
+  SHARE: 'Shared',
+  REVOKE: 'Access Removed',
+  VIEW: 'Viewed',
+  DOWNLOAD: 'Downloaded',
+  ACCESS_DENIED: 'Blocked Attempt',
+  DELETE: 'Deleted',
+  LOGIN: 'Signed In',
+  LOGOUT: 'Signed Out',
+  SIGNUP: 'Account Created'
+};
+
 const els = {
   publicPortal: document.getElementById('public-portal'),
-  publicDbBadge: document.getElementById('public-db-badge'),
   vault3dStage: document.getElementById('vault-3d-stage'),
   vault3dCard: document.getElementById('vault-3d-card'),
   authModal: document.getElementById('auth-modal'),
@@ -32,8 +43,6 @@ const els = {
   loginForm: document.getElementById('login-form'),
   signupForm: document.getElementById('signup-form'),
   authError: document.getElementById('auth-error'),
-  dbBadge: document.getElementById('db-badge'),
-  storageBadge: document.getElementById('storage-badge'),
   userAvatar: document.getElementById('user-avatar'),
   userNameLabel: document.getElementById('user-name-label'),
   userEmailLabel: document.getElementById('user-email-label'),
@@ -189,7 +198,7 @@ function setLiveStatus(connected) {
   const text = document.getElementById('live-status-text');
   if (!pill || !text) return;
   pill.classList.toggle('reconnecting', !connected);
-  text.textContent = connected ? 'Live' : 'Reconnecting…';
+  text.textContent = connected ? 'Live Sync' : 'Reconnecting…';
 }
 
 function disconnectRealtime() {
@@ -224,13 +233,13 @@ function connectRealtime() {
 
   es.addEventListener('share_granted', (ev) => {
     const payload = JSON.parse(ev.data || '{}');
-    showToast(`Real-time: ${payload.fromEmail || 'An owner'} shared a document (${payload.permission || 'view'}) with you.`, 'success');
+    showToast(`${payload.fromEmail || 'A teammate'} shared a file with you (${payload.permission || 'view'}).`, 'success');
     refreshActiveViews();
   });
 
   es.addEventListener('share_revoked', (ev) => {
     const payload = JSON.parse(ev.data || '{}');
-    showToast(`Real-time: Access revoked by ${payload.fromEmail || 'the owner'}.`, 'error');
+    showToast(`Access removed by ${payload.fromEmail || 'the owner'}.`, 'error');
     if (state.activePreviewDocId && payload.documentId === state.activePreviewDocId) {
       closeModal('preview-modal');
     }
@@ -243,7 +252,8 @@ function connectRealtime() {
 
   es.addEventListener('audit_event', (ev) => {
     const payload = JSON.parse(ev.data || '{}');
-    showToast(`Live audit: ${payload.actorEmail || 'A user'} performed ${payload.type || 'ACTION'} on "${payload.title || 'document'}".`);
+    const verb = ACTION_LABELS[payload.type] || 'accessed';
+    showToast(`${payload.actorEmail || 'Someone'} ${verb.toLowerCase()} "${payload.title || 'your file'}".`);
     refreshActiveViews();
   });
 
@@ -290,7 +300,7 @@ function setAuthenticated(user) {
     els.userNameLabel.textContent = user.name;
     els.userEmailLabel.textContent = user.email;
     els.userAvatar.textContent = (user.name || 'U').trim().charAt(0).toUpperCase();
-    els.userRoleBadge.textContent = user.role;
+    els.userRoleBadge.textContent = user.role === 'admin' ? 'admin' : 'member';
 
     const shareToken = detectShareRoute();
     connectRealtime();
@@ -322,7 +332,7 @@ function renderDashboard() {
   const s = d.stats;
 
   document.getElementById('dash-owned-count').textContent = String(s.ownedCount);
-  document.getElementById('dash-owned-size').textContent = `${formatBytes(s.totalOwnedBytes)} stored privately`;
+  document.getElementById('dash-owned-size').textContent = `${formatBytes(s.totalOwnedBytes)} total`;
   document.getElementById('dash-active-shares').textContent = String(s.activeOutboundShares);
   document.getElementById('dash-shared-docs').textContent = `${s.sharedOwnedCount} shared · ${s.privateCount} private`;
   document.getElementById('dash-shared-me').textContent = String(s.sharedWithMeCount);
@@ -330,17 +340,17 @@ function renderDashboard() {
 
   const chainOk = d.auditVerification?.valid;
   const chainEl = document.getElementById('dash-chain-status');
-  chainEl.textContent = chainOk ? 'Verified' : 'Tamper Alert';
+  chainEl.textContent = chainOk ? 'Protected' : 'Check Needed';
   chainEl.className = `kpi-value ${chainOk ? 'kpi-ok' : ''}`;
   document.getElementById('dash-chain-count').textContent =
-    `${d.auditVerification?.totalEntries ?? 0} events · ${s.activeSessionsCount} active session(s)`;
+    `${d.auditVerification?.totalEntries ?? 0} events · ${s.activeSessionsCount} active device(s)`;
 
   const totalItems = Math.max(1, s.ownedCount + s.sharedWithMeCount);
   const permBars = [
-    { label: 'Private Owned Files', count: s.privateCount, cls: '' },
-    { label: 'Shared Owned Files', count: s.sharedOwnedCount, cls: '' },
-    { label: 'Received (View Only)', count: s.viewOnlySharedCount, cls: 'warn' },
-    { label: 'Received (Download)', count: s.downloadSharedCount, cls: '' }
+    { label: 'Private Files (Only You)', count: s.privateCount, cls: '' },
+    { label: 'Files Shared by You', count: s.sharedOwnedCount, cls: '' },
+    { label: 'Shared With You (View Only)', count: s.viewOnlySharedCount, cls: 'warn' },
+    { label: 'Shared With You (Download)', count: s.downloadSharedCount, cls: '' }
   ];
   document.getElementById('dash-permission-bars').innerHTML = permBars
     .map((b) => {
@@ -369,7 +379,7 @@ function renderDashboard() {
       return `
         <div class="chart-bar-row">
           <div class="chart-bar-head">
-            <span>${k}</span>
+            <span>${escapeHtml(ACTION_LABELS[k] || k)}</span>
             <strong>${count}</strong>
           </div>
           <div class="chart-track">
@@ -382,7 +392,7 @@ function renderDashboard() {
 
   document.getElementById('dash-recent-activity').innerHTML = d.recentActivity.length
     ? renderAuditEntries(d.recentActivity)
-    : `<div class="empty-state">No audit events yet. Upload a document to begin.</div>`;
+    : `<div class="empty-state">No activity yet. Upload your first document to get started.</div>`;
 }
 
 function updateKpis() {
@@ -393,14 +403,14 @@ function updateKpis() {
   els.sharedCountBadge.textContent = String(state.sharedWithMe.length);
 
   els.kpiOwnedCount.textContent = String(state.owned.length);
-  els.kpiOwnedSize.textContent = `${formatBytes(totalBytes)} stored privately`;
+  els.kpiOwnedSize.textContent = `${formatBytes(totalBytes)} total`;
   els.kpiActiveShares.textContent = String(totalShares);
   els.kpiSharedCount.textContent = String(state.sharedWithMe.length);
 
   if (state.auditVerification) {
-    els.kpiChainStatus.textContent = state.auditVerification.valid ? 'Verified' : 'Tamper Alert';
+    els.kpiChainStatus.textContent = state.auditVerification.valid ? 'Protected' : 'Check Needed';
     els.kpiChainStatus.className = `kpi-value ${state.auditVerification.valid ? 'kpi-ok' : ''}`;
-    els.kpiChainCount.textContent = `${state.auditVerification.totalEntries} immutable events`;
+    els.kpiChainCount.textContent = `${state.auditVerification.totalEntries} recorded events`;
   }
 }
 
@@ -412,11 +422,7 @@ function renderDocuments() {
     if (state.ownedFilter === 'private' && doc.activeShareCount > 0) return false;
     if (state.ownedFilter === 'shared' && doc.activeShareCount === 0) return false;
     if (!q) return true;
-    return (
-      doc.title.toLowerCase().includes(q) ||
-      doc.originalFilename.toLowerCase().includes(q) ||
-      doc.id.toLowerCase().includes(q)
-    );
+    return doc.title.toLowerCase().includes(q) || doc.originalFilename.toLowerCase().includes(q);
   });
 
   if (state.ownedSort === 'name') {
@@ -443,22 +449,21 @@ function renderDocuments() {
                     <span>${escapeHtml(doc.title)}</span>
                     ${shareBadge}
                   </div>
-                  <div class="mono-detail">${escapeHtml(doc.originalFilename)} · ${formatBytes(doc.sizeBytes)} · Uploaded ${escapeHtml(formatDate(doc.createdAt))}</div>
-                  <div class="mono-detail">ID: ${escapeHtml(doc.id)} · SHA-256: ${escapeHtml(doc.sha256.slice(0, 16))}…</div>
+                  <div class="mono-detail">${escapeHtml(doc.originalFilename)} · ${formatBytes(doc.sizeBytes)} · Added ${escapeHtml(formatDate(doc.createdAt))}</div>
                 </div>
               </div>
               <div class="item-actions">
                 <button class="btn btn-ghost btn-sm" data-action="view-doc" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}" data-mime="${escapeHtml(doc.mimeType)}">Preview</button>
                 <button class="btn btn-ghost btn-sm" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-filename="${escapeHtml(doc.originalFilename)}">Download</button>
-                <button class="btn btn-primary btn-sm" data-action="open-share" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}">Share / Revoke</button>
-                <button class="btn btn-ghost btn-sm" data-action="open-doc-audit" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}">Audit</button>
+                <button class="btn btn-navy btn-sm" data-action="open-share" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}">Share / Revoke</button>
+                <button class="btn btn-ghost btn-sm" data-action="open-doc-audit" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}">Activity</button>
                 <button class="btn btn-danger btn-sm" data-action="delete-doc" data-doc-id="${escapeHtml(doc.id)}">Delete</button>
               </div>
             </div>
           `;
         })
         .join('')
-    : `<div class="empty-state">No matching documents in your private vault.</div>`;
+    : `<div class="empty-state">No documents match your filter.</div>`;
 
   const sharedFiltered = state.sharedWithMe.filter((doc) => {
     if (!q) return true;
@@ -478,14 +483,14 @@ function renderDocuments() {
               <div class="item-info">
                 <div class="item-title">
                   <span>${escapeHtml(doc.title)}</span>
-                  <span class="badge badge-${escapeHtml(doc.permission)}">${doc.permission === 'download' ? 'VIEW & DOWNLOAD' : 'VIEW ONLY'}</span>
+                  <span class="badge badge-${escapeHtml(doc.permission)}">${doc.permission === 'download' ? 'View & Download' : 'View Only'}</span>
                 </div>
-                <div class="mono-detail">Owner: ${escapeHtml(doc.ownerName || doc.ownerEmail)} · ${escapeHtml(doc.originalFilename)} (${formatBytes(doc.sizeBytes)})</div>
-                <div class="mono-detail">Shared at: ${escapeHtml(formatDate(doc.sharedAt))} · ID: ${escapeHtml(doc.id)}</div>
+                <div class="mono-detail">Shared by ${escapeHtml(doc.ownerName || doc.ownerEmail)} · ${escapeHtml(doc.originalFilename)} (${formatBytes(doc.sizeBytes)})</div>
+                <div class="mono-detail">Shared ${escapeHtml(formatDate(doc.sharedAt))}</div>
               </div>
             </div>
             <div class="item-actions">
-              <button class="btn btn-primary btn-sm" data-action="view-doc" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}" data-mime="${escapeHtml(doc.mimeType)}">Preview</button>
+              <button class="btn btn-navy btn-sm" data-action="view-doc" data-doc-id="${escapeHtml(doc.id)}" data-title="${escapeHtml(doc.title)}" data-mime="${escapeHtml(doc.mimeType)}">Preview</button>
               ${
                 doc.permission === 'download'
                   ? `<button class="btn btn-ghost btn-sm" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-filename="${escapeHtml(doc.originalFilename)}">Download</button>`
@@ -495,12 +500,12 @@ function renderDocuments() {
           </div>
         `)
         .join('')
-    : `<div class="empty-state">No active shared documents found for your account.</div>`;
+    : `<div class="empty-state">No shared documents available right now.</div>`;
 }
 
 function renderAuditEntries(entries) {
   if (!entries.length) {
-    return `<div class="empty-state">No matching audit entries found.</div>`;
+    return `<div class="empty-state">No matching activity records found.</div>`;
   }
   return entries
     .map((e) => {
@@ -510,21 +515,21 @@ function renderAuditEntries(entries) {
           : e.action === 'DOWNLOAD'
           ? 'badge-download'
           : 'badge-shared';
+      const label = ACTION_LABELS[e.action] || e.action;
 
       return `
         <div class="item-card">
           <div class="item-info">
             <div class="item-title">
-              <span class="badge ${badgeClass}">${escapeHtml(e.action)}</span>
-              <span>${escapeHtml(e.actorEmail)}</span>
-              ${e.documentTitle ? `<span class="muted">on "${escapeHtml(e.documentTitle)}"</span>` : ''}
+              <span class="badge ${badgeClass}">${escapeHtml(label)}</span>
+              <span>${escapeHtml(e.actorName || e.actorEmail)}</span>
+              ${e.documentTitle ? `<span class="muted">· "${escapeHtml(e.documentTitle)}"</span>` : ''}
             </div>
             <div class="mono-detail">
-              #${e.seq} · <span data-ts="${e.createdAt}" title="${escapeHtml(formatDate(e.createdAt))}">${escapeHtml(formatRelative(e.createdAt))}</span>
-              ${e.targetEmail ? ` · Target: ${escapeHtml(e.targetEmail)}` : ''}
-              ${e.permission ? ` · Permission: ${escapeHtml(e.permission)}` : ''}
+              <span data-ts="${e.createdAt}" title="${escapeHtml(formatDate(e.createdAt))}">${escapeHtml(formatRelative(e.createdAt))}</span>
+              ${e.targetEmail ? ` · Recipient: ${escapeHtml(e.targetEmail)}` : ''}
+              ${e.permission ? ` · Access: ${escapeHtml(e.permission)}` : ''}
             </div>
-            <div class="mono-detail">Entry Hash: ${escapeHtml(e.entryHash.slice(0, 22))}… ← Prev: ${escapeHtml(e.prevHash.slice(0, 14))}…</div>
           </div>
         </div>
       `;
@@ -539,9 +544,9 @@ function renderFilteredAudit() {
     if (!q) return true;
     return (
       (e.actorEmail || '').toLowerCase().includes(q) ||
+      (e.actorName || '').toLowerCase().includes(q) ||
       (e.documentTitle || '').toLowerCase().includes(q) ||
-      (e.targetEmail || '').toLowerCase().includes(q) ||
-      (e.documentId || '').toLowerCase().includes(q)
+      (e.targetEmail || '').toLowerCase().includes(q)
     );
   });
   els.auditList.innerHTML = renderAuditEntries(filtered);
@@ -580,10 +585,10 @@ async function loadAuditLogs() {
     updateKpis();
 
     if (data.verification?.valid) {
-      els.chainStatusBadge.textContent = `✓ Chain Verified (${data.verification.totalEntries} entries)`;
+      els.chainStatusBadge.textContent = `✓ Log Verified (${data.verification.totalEntries} events)`;
       els.chainStatusBadge.classList.remove('broken');
     } else {
-      els.chainStatusBadge.textContent = '⚠ Chain Integrity Error';
+      els.chainStatusBadge.textContent = '⚠ Verification Issue';
       els.chainStatusBadge.classList.add('broken');
     }
     renderFilteredAudit();
@@ -595,44 +600,43 @@ async function loadAuditLogs() {
 
 async function loadSecurityPanel() {
   try {
-    const [sessData, healthData] = await Promise.all([api('/api/auth/sessions'), api('/api/health')]);
+    const sessData = await api('/api/auth/sessions');
     state.sessions = sessData.sessions;
-    state.health = healthData;
 
     els.sessionsList.innerHTML = state.sessions.length
       ? state.sessions
           .map(
-            (s) => `
+            (s, idx) => `
             <div class="item-card">
               <div class="item-info">
                 <div class="item-title">
-                  <span>Session ${escapeHtml(s.id.slice(0, 8))}…</span>
-                  ${s.isCurrent ? '<span class="badge badge-download">Current Session</span>' : '<span class="badge badge-shared">Active</span>'}
+                  <span>Signed-In Device #${idx + 1}</span>
+                  ${s.isCurrent ? '<span class="badge badge-download">This Device</span>' : '<span class="badge badge-shared">Active</span>'}
                 </div>
-                <div class="mono-detail">Created: ${escapeHtml(formatDate(s.createdAt))} · Expires: ${escapeHtml(formatDate(s.expiresAt))}</div>
+                <div class="mono-detail">Signed in: ${escapeHtml(formatDate(s.createdAt))} · Valid until ${escapeHtml(formatDate(s.expiresAt))}</div>
               </div>
             </div>
           `
           )
           .join('')
-      : `<div class="empty-state">No active sessions.</div>`;
+      : `<div class="empty-state">No other active devices.</div>`;
 
     els.archDetails.innerHTML = `
       <div class="arch-row">
-        <strong>Active Database Engine: ${escapeHtml((healthData.dialect || 'unknown').toUpperCase())}</strong>
-        <span>Driver: ${healthData.dialect === 'postgres' ? 'PostgreSQL (pg pool + managed DB)' : 'SQLite (node:sqlite WAL)'}</span>
+        <strong>Private File Storage</strong>
+        <span>Every file you upload stays private to your account until you share it with a specific person.</span>
       </div>
       <div class="arch-row">
-        <strong>File Storage Location: ${escapeHtml(healthData.storage || 'database')}</strong>
-        <span>All uploaded files are stored privately inside the <code>document_blobs</code> table (BYTEA/BLOB), never in a static public folder.</span>
+        <strong>View vs. Download Control</strong>
+        <span>Choose whether recipients can only preview a document online or download a copy.</span>
       </div>
       <div class="arch-row">
-        <strong>Schema Tables (001 &amp; 002 migrations)</strong>
-        <span><code>users</code>, <code>sessions</code>, <code>documents</code>, <code>document_blobs</code>, <code>document_shares</code>, <code>audit_logs</code>, <code>contact_messages</code>.</span>
+        <strong>Instant Access Removal</strong>
+        <span>Revoking a recipient ends their access right away across all previews and shared links.</span>
       </div>
       <div class="arch-row">
-        <strong>Server-Side Enforcement</strong>
-        <span>Authorization, view/download checks, immediate revocation, and SHA-256 hash-chaining execute inside backend transactions.</span>
+        <strong>Protected Activity History</strong>
+        <span>Every file action is permanently recorded and verified so past entries cannot be altered.</span>
       </div>
     `;
   } catch (err) {
@@ -643,18 +647,18 @@ async function loadSecurityPanel() {
 
 async function openShareLanding(token) {
   switchView('share-landing');
-  els.shareLandingCard.innerHTML = `<p class="muted">Verifying share link with server…</p>`;
+  els.shareLandingCard.innerHTML = `<p class="muted">Checking your access…</p>`;
   try {
     const data = await api(`/api/share/${encodeURIComponent(token)}`);
     const doc = data.document;
     els.shareLandingCard.innerHTML = `
       <div class="item-title mb-12">
         <span>${escapeHtml(doc.title)}</span>
-        <span class="badge badge-${escapeHtml(data.permission)}">${data.permission === 'download' ? 'VIEW & DOWNLOAD' : 'VIEW ONLY'}</span>
+        <span class="badge badge-${escapeHtml(data.permission)}">${data.permission === 'download' ? 'View & Download' : 'View Only'}</span>
       </div>
       <div class="mono-detail mb-12">Shared by ${escapeHtml(doc.ownerName || doc.ownerEmail)} · ${escapeHtml(doc.originalFilename)} (${formatBytes(doc.sizeBytes)})</div>
       <div class="item-actions">
-        <button class="btn btn-primary btn-sm" data-action="view-share-token" data-token="${escapeHtml(token)}" data-title="${escapeHtml(doc.title)}" data-mime="${escapeHtml(doc.mimeType)}">Preview File</button>
+        <button class="btn btn-navy btn-sm" data-action="view-share-token" data-token="${escapeHtml(token)}" data-title="${escapeHtml(doc.title)}" data-mime="${escapeHtml(doc.mimeType)}">Preview File</button>
         ${
           data.permission === 'download'
             ? `<button class="btn btn-ghost btn-sm" data-action="download-share-token" data-token="${escapeHtml(token)}" data-filename="${escapeHtml(doc.originalFilename)}">Download File</button>`
@@ -669,7 +673,7 @@ async function openShareLanding(token) {
 
 async function openShareModal(documentId, title) {
   els.shareModalTitle.textContent = `Manage Access — "${title}"`;
-  els.shareModalSub.textContent = `Document ID: ${documentId}`;
+  els.shareModalSub.textContent = 'Grant view or download access, or revoke anytime.';
   els.shareForm.documentId.value = documentId;
   els.latestShareLinkBox.classList.add('hidden');
   els.shareModal.classList.remove('hidden');
@@ -715,15 +719,15 @@ async function refreshShareModalList(documentId) {
               <div class="item-info">
                 <div class="item-title">
                   <span>${escapeHtml(r.userName || r.userEmail)}</span>
-                  <span class="badge badge-denied">REVOKED</span>
+                  <span class="badge badge-denied">Removed</span>
                 </div>
-                <div class="mono-detail">${escapeHtml(r.userEmail)} · Revoked ${escapeHtml(formatDate(r.revokedAt))}</div>
+                <div class="mono-detail">${escapeHtml(r.userEmail)} · Removed ${escapeHtml(formatDate(r.revokedAt))}</div>
               </div>
             </div>
           `
           )
           .join('')
-      : `<div class="empty-state">No revoked shares yet.</div>`;
+      : `<div class="empty-state">No previously removed collaborators.</div>`;
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -746,7 +750,7 @@ async function previewFromEndpoint(url, title, mimeType, docId = null) {
     state.activePreviewDocId = docId;
 
     els.previewModalTitle.textContent = title;
-    els.previewModalSub.textContent = `Cache-Control: no-store · Content-Type: ${contentType}`;
+    els.previewModalSub.textContent = 'Protected preview mode';
     els.previewBody.innerHTML = '';
 
     if (contentType.startsWith('image/')) {
@@ -766,7 +770,7 @@ async function previewFromEndpoint(url, title, mimeType, docId = null) {
     } else {
       const info = document.createElement('p');
       info.className = 'muted';
-      info.textContent = `Binary file (${formatBytes(blob.size)}, ${contentType}) authorized by server.`;
+      info.textContent = `This file (${formatBytes(blob.size)}) is verified for viewing.`;
       els.previewBody.appendChild(info);
     }
 
@@ -803,10 +807,10 @@ async function downloadFromEndpoint(url, filename) {
 async function openDocumentAudit(docId, title) {
   try {
     const data = await api(`/api/documents/${encodeURIComponent(docId)}/audit`);
-    els.docAuditTitle.textContent = `Audit Trail — ${title}`;
+    els.docAuditTitle.textContent = `Activity — ${title}`;
     els.docAuditSub.textContent = data.verification.valid
-      ? `✓ Global hash chain verified (${data.verification.totalEntries} total entries)`
-      : '⚠ Hash chain integrity error';
+      ? `✓ Activity log verified (${data.entries.length} event(s) for this file)`
+      : '⚠ Verification issue detected';
     els.docAuditList.innerHTML = renderAuditEntries(data.entries);
     els.docAuditModal.classList.remove('hidden');
   } catch (err) {
@@ -814,20 +818,32 @@ async function openDocumentAudit(docId, title) {
   }
 }
 
-// 3D Interactive Vault Tilt
+// 3D Interactive Tilt for Hero Vault + [data-tilt-3d] cards
 if (els.vault3dStage && els.vault3dCard) {
   els.vault3dStage.addEventListener('mousemove', (e) => {
     const rect = els.vault3dStage.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
-    const rotateY = (x * 24).toFixed(2);
-    const rotateX = (-y * 20).toFixed(2);
+    const rotateY = (x * 26).toFixed(2);
+    const rotateX = (-y * 22).toFixed(2);
     els.vault3dCard.style.transform = `rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
   });
   els.vault3dStage.addEventListener('mouseleave', () => {
-    els.vault3dCard.style.transform = 'rotateX(7deg) rotateY(-11deg)';
+    els.vault3dCard.style.transform = 'rotateX(8deg) rotateY(-12deg)';
   });
 }
+
+document.querySelectorAll('[data-tilt-3d]').forEach((card) => {
+  card.addEventListener('mousemove', (e) => {
+    const rect = card.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    card.style.transform = `perspective(900px) translateY(-5px) rotateX(${(-y * 12).toFixed(2)}deg) rotateY(${(x * 14).toFixed(2)}deg)`;
+  });
+  card.addEventListener('mouseleave', () => {
+    card.style.transform = '';
+  });
+});
 
 // Public portal buttons & contact form
 document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
@@ -843,9 +859,9 @@ async function handleContactSubmit(form, resultBanner) {
       body: JSON.stringify(Object.fromEntries(new FormData(form).entries()))
     });
     form.reset();
-    resultBanner.textContent = `Message saved! Reference Ticket ID: ${data.ticketId}`;
+    resultBanner.textContent = `Message sent! Reference ID: ${data.ticketId}`;
     resultBanner.classList.remove('hidden');
-    showToast('Message submitted and stored in database.', 'success');
+    showToast('Your message has been sent.', 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -890,7 +906,7 @@ els.signupForm.addEventListener('submit', async (e) => {
       body: JSON.stringify(Object.fromEntries(new FormData(e.target).entries()))
     });
     setAuthenticated(data.user);
-    showToast(`Vault account created for ${data.user.name}.`, 'success');
+    showToast(`Account created for ${data.user.name}.`, 'success');
   } catch (err) {
     els.authError.textContent = err.message;
     els.authError.classList.remove('hidden');
@@ -900,7 +916,7 @@ els.signupForm.addEventListener('submit', async (e) => {
 document.getElementById('logout-btn').addEventListener('click', async () => {
   await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
   setAuthenticated(null);
-  showToast('Server session revoked and signed out.');
+  showToast('Signed out.');
 });
 
 // Workspace navigation & quick jumps
@@ -962,7 +978,7 @@ els.fileInput.addEventListener('change', () => {
   const f = els.fileInput.files?.[0];
   els.selectedFileLabel.textContent = f
     ? `Selected: ${f.name} (${formatBytes(f.size)})`
-    : 'Private by default · Max 10 MB · Stored securely in database';
+    : 'Private by default · Up to 10 MB per file';
 });
 
 ['dragenter', 'dragover'].forEach((evt) => {
@@ -994,14 +1010,14 @@ els.uploadForm.addEventListener('submit', async (e) => {
   try {
     await api('/api/documents', { method: 'POST', body: new FormData(e.target) });
     e.target.reset();
-    els.selectedFileLabel.textContent = 'Private by default · Max 10 MB · Stored securely in database';
-    showToast('Document uploaded privately to database.', 'success');
+    els.selectedFileLabel.textContent = 'Private by default · Up to 10 MB per file';
+    showToast('File uploaded privately.', 'success');
     await Promise.all([loadDocuments(), loadDashboard()]);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Upload Privately';
+    btn.textContent = 'Upload File';
   }
 });
 
@@ -1051,7 +1067,7 @@ els.shareModalList.addEventListener('change', async (e) => {
   }
 });
 
-// Audit filters, verify, export
+// Activity filters, verify, export
 document.getElementById('audit-action-filter').addEventListener('change', (e) => {
   state.auditActionFilter = e.target.value;
   renderFilteredAudit();
@@ -1068,9 +1084,9 @@ document.getElementById('verify-chain-btn').addEventListener('click', async () =
     state.auditVerification = data.verification;
     updateKpis();
     if (data.verification.valid) {
-      showToast(`Hash chain intact (${data.verification.totalEntries} entries verified).`, 'success');
+      showToast(`Activity log verified (${data.verification.totalEntries} events intact).`, 'success');
     } else {
-      showToast(`Tampering detected at sequence #${data.verification.brokenAtSeq}!`, 'error');
+      showToast('Activity log verification found an unexpected change.', 'error');
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -1084,18 +1100,18 @@ document.getElementById('export-audit-btn').addEventListener('click', () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `trustvault-audit-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `trustvault-activity-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast('Audit log exported.', 'success');
+  showToast('Activity log exported.', 'success');
 });
 
 document.getElementById('logout-others-btn').addEventListener('click', async () => {
   try {
     const res = await api('/api/auth/logout-others', { method: 'POST' });
-    showToast(`Revoked ${res.revokedCount} other session(s).`, 'success');
+    showToast(`Signed out ${res.revokedCount} other device(s).`, 'success');
     loadSecurityPanel();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1138,7 +1154,7 @@ document.body.addEventListener('click', async (e) => {
         method: 'POST',
         body: JSON.stringify({ userId: btn.dataset.userId })
       });
-      showToast('Access revoked immediately.', 'success');
+      showToast('Access removed immediately.', 'success');
       await Promise.all([refreshShareModalList(btn.dataset.docId), loadDocuments(), loadDashboard()]);
     } catch (err) {
       showToast(err.message, 'error');
@@ -1146,7 +1162,7 @@ document.body.addEventListener('click', async (e) => {
   } else if (action === 'delete-doc') {
     try {
       await api(`/api/documents/${encodeURIComponent(btn.dataset.docId)}`, { method: 'DELETE' });
-      showToast('Document deleted (audit trail preserved).', 'success');
+      showToast('Document deleted.', 'success');
       await Promise.all([loadDocuments(), loadDashboard()]);
     } catch (err) {
       showToast(err.message, 'error');
@@ -1155,18 +1171,6 @@ document.body.addEventListener('click', async (e) => {
 });
 
 async function init() {
-  try {
-    const health = await api('/api/health');
-    state.health = health;
-    const label = health.dialect === 'postgres' ? 'PostgreSQL' : 'SQLite';
-    els.dbBadge.textContent = label;
-    els.publicDbBadge.textContent = label;
-    els.storageBadge.textContent = health.dialect === 'postgres' ? 'PG BYTEA' : 'SQLite BLOB';
-  } catch {
-    els.dbBadge.textContent = 'DB';
-    els.publicDbBadge.textContent = 'DB';
-  }
-
   try {
     const me = await api('/api/auth/me');
     setAuthenticated(me.user);
