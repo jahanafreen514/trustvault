@@ -33,82 +33,90 @@
       </div>
     </header>
 
-    <!-- 3D Home Hero -->
-    <section id="home" class="hero-section">
-      <div class="hero-ambient">
-        <span class="orb orb-1"></span>
-        <span class="orb orb-2"></span>
-        <div class="geo-cube geo-cube-1"></div>
-        <div class="geo-cube geo-cube-2"></div>
-      </div>
-
-      <div class="hero-grid">
-        <div class="hero-copy-col">
-          <div class="eyebrow-pill">Smart Access Control for Sensitive Files</div>
-          <h1 class="hero-title">
-            Share important files with <span class="accent-text">complete control</span> &amp; peace of mind.
-          </h1>
-          <p class="hero-sub">
-            Keep your documents private by default, choose exactly who can view or download, and remove anyone’s access in one click whenever things change.
-          </p>
-
-          <div class="hero-cta-row">
-            <button id="hero-start-btn" class="btn btn-primary btn-lg" type="button">Open Your Vault</button>
-            <a href="#about" class="btn btn-navy btn-lg">How It Works</a>
-          </div>
-
-          <div class="hero-metrics">
-            <div class="hero-metric" data-tilt-3d>
-              <strong>Private</strong>
-              <span>By default on upload</span>
-            </div>
-            <div class="hero-metric" data-tilt-3d>
-              <strong>Instant</strong>
-              <span>One-click access removal</span>
-            </div>
-            <div class="hero-metric" data-tilt-3d>
-              <strong>Tracked</strong>
-              <span>Every view &amp; download</span>
-            </div>
-          </div>
+    <!-- 3D Home Hero with Motion Picture Background -->
+    <section id="home" class="hero-wrapper">
+      <div class="hero-banner">
+        <div class="hero-motion-bg" aria-hidden="true">
+          <img src="/assets/hero-bg.jpg" alt="" class="hero-motion-img" />
+          <div class="hero-motion-glow"></div>
+          <div class="hero-motion-scrim"></div>
         </div>
 
-        <!-- Interactive Multi-Layer 3D Vault Showcase -->
-        <div class="hero-3d-col">
-          <div id="vault-3d-stage" class="vault-3d-stage">
-            <div id="vault-3d-card" class="vault-3d-card">
-              <div class="vault-layer layer-back"></div>
+        <div class="hero-section">
+          <div class="hero-ambient">
+            <div class="geo-cube geo-cube-1"></div>
+            <div class="geo-cube geo-cube-2"></div>
+          </div>
 
-              <div class="vault-layer layer-mid">
-                <div class="v3d-header">
-                  <span class="v3d-dot red"></span>
-                  <span class="v3d-dot silver"></span>
-                  <span class="v3d-dot navy"></span>
-                  <span class="v3d-label">Personal Vault</span>
-                </div>
-                <div class="v3d-doc-row">
-                  <span>📄 Annual_Budget_2026.pdf</span>
-                  <span class="badge badge-private">Private</span>
-                </div>
-                <div class="v3d-doc-row">
-                  <span>📊 Partnership_Draft.docx</span>
-                  <span class="badge badge-view">View Only</span>
-                </div>
-                <div class="v3d-doc-row">
-                  <span>🗂️ Client_Proposal.pdf</span>
-                  <span class="badge badge-download">Downloadable</span>
-                </div>
+          <div class="hero-grid">
+            <div class="hero-copy-col">
+              <div class="eyebrow-pill">Smart Access Control for Sensitive Files</div>
+              <h1 class="hero-title">
+                Share important files with <span class="accent-text">complete control</span> &amp; peace of mind.
+              </h1>
+              <p class="hero-sub">
+                Keep your documents private by default, choose exactly who can view or download, and remove anyone’s access in one click whenever things change.
+              </p>
+
+              <div class="hero-cta-row">
+                <button id="hero-start-btn" class="btn btn-primary btn-lg" type="button">Open Your Vault</button>
+                <a href="#about" class="btn btn-hero-ghost btn-lg">How It Works</a>
               </div>
 
-              <div class="vault-layer layer-float-top">
-                <span class="float-chip">⚡ Access Removed Immediately</span>
+              <div class="hero-metrics">
+                <div class="hero-metric" data-tilt-3d>
+                  <strong>Private</strong>
+                  <span>By default on upload</span>
+                </div>
+                <div class="hero-metric" data-tilt-3d>
+                  <strong>Instant</strong>
+                  <span>One-click access removal</span>
+                </div>
+                <div class="hero-metric" data-tilt-3d>
+                  <strong>Tracked</strong>
+                  <span>Every view &amp; download</span>
+                </div>
               </div>
+            </div>
 
-              <div class="vault-layer layer-front">
-                <div class="shield-badge">🛡️ Protected Document Sharing</div>
-                <div class="chain-preview">
-                  <span>Real-time activity tracking active</span>
-                  <span class="badge badge-download">Live ✓</span>
+            <!-- Interactive Multi-Layer 3D Vault Showcase -->
+            <div class="hero-3d-col">
+              <div id="vault-3d-stage" class="vault-3d-stage">
+                <div id="vault-3d-card" class="vault-3d-card">
+                  <div class="vault-layer layer-back"></div>
+
+                  <div class="vault-layer layer-mid">
+                    <div class="v3d-header">
+                      <span class="v3d-dot red"></span>
+                      <span class="v3d-dot silver"></span>
+                      <span class="v3d-dot navy"></span>
+                      <span class="v3d-label">Personal Vault</span>
+                    </div>
+                    <div class="v3d-doc-row">
+                      <span>📄 Annual_Budget_2026.pdf</span>
+                      <span class="badge badge-private">Private</span>
+                    </div>
+                    <div class="v3d-doc-row">
+                      <span>📊 Partnership_Draft.docx</span>
+                      <span class="badge badge-view">View Only</span>
+                    </div>
+                    <div class="v3d-doc-row">
+                      <span>🗂️ Client_Proposal.pdf</span>
+                      <span class="badge badge-download">Downloadable</span>
+                    </div>
+                  </div>
+
+                  <div class="vault-layer layer-float-top">
+                    <span class="float-chip">⚡ Access Removed Immediately</span>
+                  </div>
+
+                  <div class="vault-layer layer-front">
+                    <div class="shield-badge">🛡️ Protected Document Sharing</div>
+                    <div class="chain-preview">
+                      <span>Real-time activity tracking active</span>
+                      <span class="badge badge-download">Live ✓</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -117,7 +125,8 @@
       </div>
 
       <!-- 3D Feature Cards -->
-      <div class="guarantees-3d-grid">
+      <div class="hero-cards-shell">
+        <div class="guarantees-3d-grid">
         <article class="card-3d" data-tilt-3d>
           <div class="card-3d-num">01</div>
           <h3>Private by Default</h3>
@@ -143,6 +152,7 @@
           <h3>Complete History</h3>
           <p>See an uneditable timeline of every view, download, share, and removal.</p>
         </article>
+        </div>
       </div>
     </section>
 

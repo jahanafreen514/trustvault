@@ -845,6 +845,20 @@ document.querySelectorAll('[data-tilt-3d]').forEach((card) => {
   });
 });
 
+const heroBanner = document.querySelector('.hero-banner');
+const heroMotionBg = document.querySelector('.hero-motion-bg');
+if (heroBanner && heroMotionBg) {
+  heroBanner.addEventListener('mousemove', (e) => {
+    const rect = heroBanner.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width - 0.5) * -14;
+    const y = ((e.clientY - rect.top) / rect.height - 0.5) * -10;
+    heroMotionBg.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(1.03)`;
+  });
+  heroBanner.addEventListener('mouseleave', () => {
+    heroMotionBg.style.transform = '';
+  });
+}
+
 // Public portal buttons & contact form
 document.getElementById('open-login-btn').addEventListener('click', () => openAuthModal('login'));
 document.getElementById('open-signup-btn').addEventListener('click', () => openAuthModal('signup'));
